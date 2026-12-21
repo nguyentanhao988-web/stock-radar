@@ -31,6 +31,7 @@ header h1 b{color:var(--acc)}
 .seg{display:flex;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:3px;flex:1 1 280px}
 .seg button{flex:1;min-height:44px;border:0;background:none;border-radius:9px;font-weight:600;font-size:15px}
 .seg button[aria-pressed=true]{background:#0b0c0d;color:#fff}
+#mk{overflow-x:auto;scrollbar-width:none}#mk button{flex:1 0 auto;padding:0 14px;white-space:nowrap}
 #sample{display:none;background:#fff3c4;color:#5a4500;border-radius:10px;padding:8px 12px;font-size:14px;margin-bottom:10px}
 </style>
 <header><div class="wrap">
@@ -106,6 +107,11 @@ footer{color:var(--mute);font-size:13px;padding:8px 0 30px}
 <style>
 #viewScr .card{margin-bottom:12px}
 .crit{display:flex;flex-wrap:wrap;gap:6px}
+.stg{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr));gap:8px}
+.stg button{text-align:start;border:1px solid var(--line);background:var(--panel);border-radius:12px;padding:10px 12px;min-height:64px;border-top:4px solid var(--c)}
+.stg button[aria-pressed=true]{background:#0b0c0d;color:#fff;border-color:#0b0c0d;border-top-color:var(--c)}
+.stg b{display:block;font-size:15px}.stg span{font-size:12px;opacity:.75}.stg em{float:right;font-style:normal;font-family:"Inter Tight";font-weight:700;font-size:20px}
+.badge{display:inline-block;font-size:11px;font-weight:600;border-radius:6px;padding:1px 6px;color:#fff!important;background:var(--c);margin-inline-start:6px;vertical-align:2px}
 .crit button{border:1px solid var(--line);background:var(--panel);border-radius:99px;padding:6px 12px;min-height:40px;font-size:14px;font-weight:500}
 .crit button[aria-pressed=true]{background:#0b0c0d;color:#fff;border-color:#0b0c0d}
 .hint{color:var(--mute);font-size:13px;margin:8px 0 0}
@@ -122,9 +128,14 @@ footer{color:var(--mute);font-size:13px;padding:8px 0 30px}
 </style>
 <div id="viewScr" class="wrap" hidden>
   <section class="card">
-    <h2 style="font-size:20px">Điều kiện lọc</h2>
-    <p class="hint" style="margin:4px 0 10px">Chạm để bật/tắt. Danh sách hiện các mã đạt mọi điều kiện đang bật.</p>
-    <div class="crit" id="crit"></div>
+    <h2 style="font-size:20px">Giai đoạn setup</h2>
+    <p class="hint" style="margin:4px 0 10px">Hệ thống tự quét và xếp mỗi mã vào một giai đoạn. Chạm để xem danh sách.</p>
+    <div class="stg" id="stg"></div>
+    <p class="hint" id="stgHint"></p>
+    <div id="critBox" hidden>
+      <p class="hint" style="margin:10px 0 8px">Chạm để bật/tắt. Danh sách hiện các mã đạt mọi điều kiện đang bật.</p>
+      <div class="crit" id="crit"></div>
+    </div>
   </section>
   <section class="card" id="detail"></section>
   <h2 style="font-size:22px;margin:8px 0" id="scrTitle"></h2>
@@ -140,14 +151,21 @@ const PERIODS=[["1m","1 tháng",1],["3m","3 tháng",3],["6m","6 tháng",6]];
 const COLORS=["#e8251a","#1f6feb","#0a8a4a","#d97706","#7c3aed","#0891b2","#db2777","#65a30d","#475569","#b45309"];
 const $=id=>document.getElementById(id);
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-const short=t=>t.replace(/\.(T|VN)$/,"").replace(/^\^/,"");
+const short=t=>t.replace(/\.(T|VN|KS|TW|HK|NS)$/,"").replace(/^\^/,"");
 const pct=x=>x==null?"—":(x>0?"+":"")+(x*100).toFixed(1)+"%";
-const price=(p,c)=>p==null?"—":Number(p).toLocaleString("vi-VN",{maximumFractionDigits:c==="USD"?2:c==="JPY"?1:0})+({USD:" $",JPY:" ¥",VND:" ₫"}[c]||"");
+const price=(p,c)=>p==null?"—":Number(p).toLocaleString("vi-VN",{maximumFractionDigits:c==="VND"||c==="KRW"?0:2})+({USD:" $",JPY:" ¥",VND:" ₫",KRW:" ₩",TWD:" NT$",HKD:" HK$",INR:" ₹"}[c]||"");
 const cls=x=>x==null?"":x>=0?"up":"down";
 const CRIT=[["above","Giá trên MA50 & MA200"],["trend","Xu hướng 3T/6T tăng"],["pullback","Điều chỉnh về MA20/MA50"],["volume","Khối lượng giảm khi chỉnh"],["rsi","RSI hồi từ vùng yếu"],["reversal","Tín hiệu đảo chiều tăng"]];
-let D,state={mode:"top",mk:"us",p:"3m",sel:{},q:"",req:[0,1,2,3,4,5],pick:{}},chart,sch={};
-try{const s=JSON.parse(localStorage.getItem("radar")||"{}");if(s.mk)state.mk=s.mk;if(s.p)state.p=s.p;if(s.mode)state.mode=s.mode;if(Array.isArray(s.req))state.req=s.req}catch(e){}
-const save=()=>{try{localStorage.setItem("radar",JSON.stringify({mk:state.mk,p:state.p,mode:state.mode,req:state.req}))}catch(e){}};
+const STG=[["confirmed","Confirmed Entry","Đã có tín hiệu xác nhận","#0a8a4a","Giá chạm MA20/MA50, RSI hồi hoặc khối lượng cạn, và đã có nến đảo chiều tăng (vượt đỉnh phiên trước, nhấn chìm tăng hoặc nến búa)."],
+  ["setup","Buy Setup","Xuất hiện cấu trúc mua","#1f6feb","Xu hướng tăng, giá đã về MA20/MA50, kèm RSI hồi từ vùng yếu hoặc khối lượng giảm. Chờ nến xác nhận."],
+  ["near","Near Support","Gần vùng hỗ trợ","#d97706","Xu hướng tăng, giá đã giảm ≥3% từ đỉnh 20 phiên và đang cách MA20 hoặc MA50 trong khoảng −1,5% đến +3%."],
+  ["early","Early Pullback","Bắt đầu điều chỉnh","#64748b","Xu hướng tăng, giá vừa giảm 3–10% từ đỉnh lập trong 10 phiên gần nhất, chưa về tới vùng hỗ trợ."],
+  ["invalid","Invalidated","Setup thất bại","#e8251a","Đang trong cấu trúc tăng (MA50 trên MA200) nhưng nhịp chỉnh ≥5% đã thủng MA50 quá 3% hoặc thủng MA200."],
+  ["custom","6 điều kiện","Tự chọn điều kiện lọc","#0b0c0d",""]];
+const stg=k=>STG.find(x=>x[0]===k);
+let IDX,G,D={markets:{}},state={mode:"top",mk:"us",p:"3m",sel:{},q:"",req:[0,1,2,3,4,5],pick:{},stage:"confirmed"},chart,sch={};
+try{const s=JSON.parse(localStorage.getItem("radar")||"{}");if(s.mk)state.mk=s.mk;if(s.p)state.p=s.p;if(s.mode)state.mode=s.mode;if(Array.isArray(s.req))state.req=s.req;if(s.stage)state.stage=s.stage}catch(e){}
+const save=()=>{try{localStorage.setItem("radar",JSON.stringify({mk:state.mk,p:state.p,mode:state.mode,req:state.req,stage:state.stage}))}catch(e){}};
 
 function seg(el,items,key){
   el.innerHTML=items.map(([k,l])=>`<button data-k="${esc(k)}" aria-pressed="${state[key]===k}">${esc(l)}</button>`).join("");
@@ -187,12 +205,20 @@ function drawChart(){
       y:{ticks:{color:tick,callback:v=>(v>0?"+":"")+v+"%"},grid:{color:ctx=>ctx.tick.value===0?tick:grid}}}}};
   if(chart){chart.data=cfg.data;chart.options=cfg.options;chart.update()}else chart=new Chart($("chart"),cfg);
 }
+function load(k){
+  if(D.markets[k])return Promise.resolve(D.markets[k]);
+  return fetch(`data/${k}.json?`+(IDX.markets[k]?.updated||"")).then(r=>{if(!r.ok)throw 0;return r.json()}).then(m=>D.markets[k]=m);
+}
 function render(){
-  if(!D.markets[state.mk])state.mk=Object.keys(D.markets)[0];
-  const m=M(),per=PERIODS.find(p=>p[0]===state.p);
+  if(state.mk==="all"&&state.mode==="top")state.mk="us";
+  if(state.mk!=="all"&&!IDX.markets[state.mk])state.mk=Object.keys(IDX.markets)[0];
   seg($("mode"),[["top","Tăng mạnh nhất"],["scr","Lọc điểm mua"]],"mode");
   $("viewTop").hidden=state.mode!=="top";$("viewScr").hidden=state.mode!=="scr";$("pd").style.display=state.mode==="top"?"":"none";
-  seg($("mk"),Object.entries(D.markets).map(([k,v])=>[k,v.label]),"mk");
+  seg($("mk"),(state.mode==="scr"?[["all","Toàn cầu"]]:[]).concat(Object.entries(IDX.markets).map(([k,v])=>[k,v.label])),"mk");
+  $("sample").style.display=IDX.sample?"block":"none";
+  if(state.mk==="all"){$("upd").textContent=`Quét ${Object.values(IDX.markets).reduce((a,m)=>a+(m.count||0),0)} mã ở ${Object.keys(IDX.markets).length} thị trường · cập nhật ${new Date(IDX.generated).toLocaleString("vi-VN",{dateStyle:"short",timeStyle:"short"})}`;renderScr();return}
+  if(!D.markets[state.mk]){$("upd").textContent="Đang tải dữ liệu…";const k=state.mk;load(k).then(()=>{if(state.mk===k)render()}).catch(()=>{$("upd").textContent="Không tải được dữ liệu thị trường này"});return}
+  const m=M(),per=PERIODS.find(p=>p[0]===state.p);
   seg($("pd"),PERIODS.map(p=>[p[0],p[1]]),"p");
   $("chartTitle").textContent=`Top ${m.label} · ${per[1]}`;
   $("listTitle").textContent=`Tăng mạnh nhất ${per[1]} · ${m.universe}`;
@@ -214,38 +240,66 @@ function render(){
       <span class="rk">${i+1}</span><span class="tk">${esc(short(t))}<small>${esc(s.n)}</small><span class="px">${esc(price(s.p,m.currency))} <em class="${cls(s.d)}">${s.d==null?"":pct(s.d)+" 1 ngày"}</em></span></span>
       <span class="pc ${cls(v)}">${pct(v)}<small>${others}</small></span>
       <span class="bar"><span style="width:${Math.max(0,(v||0)/max*100).toFixed(1)}%"></span></span></button></li>`}).join(""):`<li class="empty">Không có mã khớp.</li>`;
-  $("upd").textContent=`Giá lúc ${new Date(m.updated||D.generated).toLocaleString("vi-VN",{dateStyle:"short",timeStyle:"short"})} (trễ ~15–20 phút) · ${m.count} mã`;
-  $("sample").style.display=D.sample?"block":"none";
+  $("upd").textContent=`Giá lúc ${new Date(m.updated||IDX.generated).toLocaleString("vi-VN",{dateStyle:"short",timeStyle:"short"})} (trễ ~15–20 phút) · ${m.count} mã`;
   if(state.mode==="top")drawChart();else renderScr();
 }
 function renderScr(){
-  const m=M(),sc=m.screen;
-  if(!sc){$("scrRows").innerHTML=`<li class="empty">Chưa có dữ liệu lọc. Đợi lần cập nhật tiếp theo.</li>`;$("detail").hidden=true;$("crit").innerHTML="";return}
+  const all=state.mk==="all",m=all?null:M();
+  const counts={};STG.forEach(([k])=>counts[k]=0);
+  Object.entries(IDX.markets).forEach(([k,v])=>{if(all||k===state.mk)for(const x in v.stages||{})counts[x]+=v.stages[x]});
+  if(all&&state.stage==="custom")state.stage="confirmed";
+  $("stg").innerHTML=STG.filter(x=>!(all&&x[0]==="custom")).map(([k,en,vi,c])=>`<button data-k="${k}" aria-pressed="${state.stage===k}" style="--c:${c}">${k==="custom"?"":`<em>${counts[k]}</em>`}<b>${esc(en)}</b><span>${esc(vi)}</span></button>`).join("");
+  $("stgHint").textContent=stg(state.stage)[4];
+  $("critBox").hidden=state.stage!=="custom";
+  if(state.stage==="custom")return renderCustom(m);
+  const S=stg(state.stage);
+  let items;
+  if(all){items=(G?G.items:[]).filter(x=>x.s===state.stage)}
+  else items=Object.entries(m.stocks).filter(([t,x])=>x.s===state.stage).map(([t,x])=>({...x,t,m:state.mk}));
+  items.sort((a,b)=>(b["3m"]??-9)-(a["3m"]??-9));
+  $("scrTitle").textContent=`${S[1]} · ${items.length} mã${all?" toàn cầu":" · "+IDX.markets[state.mk].label}`;
+  $("scrRows").innerHTML=items.length?items.map(x=>rowHtml(x,all)).join(""):`<li class="empty">Hiện chưa có mã nào ở giai đoạn này.</li>`;
+  $("scrNote").textContent=all?"Chạm vào một mã để xem biểu đồ và lý do phân loại.":`Quét ${m.count} mã ${IDX.markets[state.mk].universe}.`;
+  const key=all?"all":state.mk;let pk=state.pick[key];
+  if(!pk||!items.some(x=>x.t===pk.t))pk=state.pick[key]=items[0]?{t:items[0].t,m:items[0].m}:null;
+  showDetail(pk);
+}
+function rowHtml(x,all){
+  const cur=IDX.markets[x.m]?.currency,n=x.f?x.f.reduce((a,b)=>a+b,0):0,S=stg(x.s||"custom"),key=all?"all":state.mk,on=state.pick[key]?.t===x.t;
+  return `<li><button class="row" data-t="${esc(x.t)}" data-m="${esc(x.m)}" aria-pressed="${on}">
+    <span class="rk">${n}/6</span><span class="tk">${esc(short(x.t))}${all?`<span class="badge" style="--c:#475569">${esc(IDX.markets[x.m]?.label||x.m)}</span>`:""}<small>${esc(x.n)}</small><span class="px">${esc(price(x.p,cur))} <em class="${cls(x.d)}">${x.d==null?"":pct(x.d)+" 1 ngày"}</em></span>
+    ${x.f?`<span class="dots">${x.f.map((v,i)=>`<i class="${v?"on":""}" title="${esc(CRIT[i][1])}"></i>`).join("")}</span>`:""}</span>
+    <span class="sc ${cls(x["3m"])}">${pct(x["3m"])}<small>3 tháng</small></span></button></li>`;
+}
+function showDetail(pk){
+  if(!pk){$("detail").hidden=true;return}
+  load(pk.m).then(mm=>{const key=state.mk==="all"?"all":state.mk;if(state.pick[key]?.t===pk.t)drawDetail(mm,pk.t)}).catch(()=>{$("detail").hidden=true});
+}
+function renderCustom(m){
+  const sc=m.screen;
+  if(!sc){$("scrRows").innerHTML=`<li class="empty">Chưa có dữ liệu lọc.</li>`;$("detail").hidden=true;$("crit").innerHTML="";return}
   $("crit").innerHTML=CRIT.map(([k,l],i)=>`<button data-i="${i}" aria-pressed="${state.req.includes(i)}">${esc(l)}</button>`).join("");
   const miss=t=>state.req.filter(i=>!m.stocks[t].f[i]).length;
-  const all=sc.list.filter(t=>m.stocks[t]&&m.stocks[t].f);
-  const pass=all.filter(t=>miss(t)===0),near=all.filter(t=>miss(t)===1);
+  const list=sc.list.filter(t=>m.stocks[t]&&m.stocks[t].f);
+  const pass=list.filter(t=>miss(t)===0),near=list.filter(t=>miss(t)===1),X=t=>({...m.stocks[t],t,m:state.mk});
   $("scrTitle").textContent=`${pass.length} mã đạt · ${m.label}`;
-  const row=t=>{const s=m.stocks[t],n=s.f.reduce((a,b)=>a+b,0),on=state.pick[state.mk]===t;
-    return `<li><button class="row" data-t="${esc(t)}" aria-pressed="${on}">
-      <span class="rk">${n}/6</span><span class="tk">${esc(short(t))}<small>${esc(s.n)}</small><span class="px">${esc(price(s.p,m.currency))} <em class="${cls(s.d)}">${s.d==null?"":pct(s.d)+" 1 ngày"}</em></span>
-      <span class="dots">${s.f.map((v,i)=>`<i class="${v?"on":""}" title="${esc(CRIT[i][1])}"></i>`).join("")}</span></span>
-      <span class="sc ${cls(s["3m"])}">${pct(s["3m"])}<small>3 tháng</small></span></button></li>`};
-  $("scrRows").innerHTML=(pass.length?pass.map(row).join(""):`<li class="empty">Hôm nay chưa có mã nào đạt đủ các điều kiện đang bật.</li>`)+
-    (near.length?`<li class="sub">Gần đạt (thiếu 1 điều kiện)</li>`+near.map(row).join(""):"");
+  $("scrRows").innerHTML=(pass.length?pass.map(t=>rowHtml(X(t),false)).join(""):`<li class="empty">Hiện chưa có mã nào đạt đủ các điều kiện đang bật.</li>`)+
+    (near.length?`<li class="sub">Gần đạt (thiếu 1 điều kiện)</li>`+near.map(t=>rowHtml(X(t),false)).join(""):"");
   $("scrNote").textContent=`Quét ${m.count} mã. Số mã theo số điều kiện đạt (0→6): ${sc.counts.join(" · ")}. Danh sách gồm các mã đạt từ 4/6 trở lên.`;
-  let t=state.pick[state.mk];
-  if(!t||!all.includes(t))t=state.pick[state.mk]=(pass[0]||near[0]||all[0]);
-  drawDetail(m,t);
+  let pk=state.pick[state.mk];
+  if(!pk||!list.includes(pk.t))pk=state.pick[state.mk]=(pass[0]||near[0]||list[0])?{t:pass[0]||near[0]||list[0],m:state.mk}:null;
+  showDetail(pk);
 }
 function drawDetail(m,t){
-  const box=$("detail");if(!t||!m.detail[t]){box.hidden=true;return}
-  box.hidden=false;const s=m.stocks[t],x=s.x,dt=m.detail[t],cur=m.currency;
+  const box=$("detail"),s=m.stocks[t];if(!t||!s){box.hidden=true;return}
+  box.hidden=false;const x=s.x,dt=m.detail[t],cur=m.currency,S=s.s?stg(s.s):null;
+  if(!dt||!x){box.innerHTML=`<div class="chart-h"><h2>${esc(short(t))} · ${esc(s.n)}</h2><span>${esc(price(s.p,cur))}</span></div><p class="hint">Mã này chưa có biểu đồ chi tiết (chỉ lưu biểu đồ cho 120 mã ưu tiên mỗi thị trường).</p>`;return}
   const f2=v=>v==null?"—":price(v,cur);
   const why=[`Giá ${f2(s.p)} · MA50 ${f2(x.ma50)} · MA200 ${f2(x.ma200)}`,`3 tháng ${pct(s["3m"])} · 6 tháng ${pct(s["6m"])}`,
     `Giảm ${(x.drop*100).toFixed(1)}% từ đỉnh 20 phiên · MA20 ${f2(x.ma20)}`,x.volRatio==null?"Chưa có nhịp chỉnh rõ":`KL nhịp chỉnh bằng ${Math.round(x.volRatio*100)}% KL trước đỉnh`,
     `RSI ${x.rsi} · thấp nhất 10 phiên ${x.rsiMin}`,x.sig?`Có: ${x.sig}`:"Chưa có"];
-  box.innerHTML=`<div class="chart-h"><h2>${esc(short(t))} · ${esc(s.n)}</h2><span>${esc(price(s.p,cur))} · đạt ${s.f.reduce((a,b)=>a+b,0)}/6</span></div>
+  box.innerHTML=`<div class="chart-h"><h2>${esc(short(t))} · ${esc(s.n)}</h2><span>${esc(price(s.p,cur))} · đạt ${s.f.reduce((a,b)=>a+b,0)}/6${S?`<span class="badge" style="--c:${S[3]}">${esc(S[1])}</span>`:""}</span></div>
+    ${S?`<p class="hint" style="margin:0 0 8px">${esc(S[1])}: ${esc(S[4])}</p>`:""}
     <div class="cx" id="pxBox"><canvas id="pxC" aria-label="Giá và đường MA"></canvas></div>
     <div class="chips"><span class="chip"><i style="background:var(--ink)"></i>Giá</span><span class="chip"><i style="background:#1f6feb"></i>MA20</span><span class="chip"><i style="background:#d97706"></i>MA50</span><span class="chip"><i style="background:#e8251a"></i>MA200</span></div>
     <p class="hint">Khối lượng</p><div class="cx" id="volBox"><canvas id="volC" aria-label="Khối lượng"></canvas></div>
@@ -275,16 +329,25 @@ $("rows").addEventListener("click",e=>{
 });
 $("crit").addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;const i=+b.dataset.i,k=state.req.indexOf(i);
   if(k>=0)state.req.splice(k,1);else state.req.push(i);state.req.sort();save();render()});
-$("scrRows").addEventListener("click",e=>{const b=e.target.closest(".row");if(!b)return;state.pick[state.mk]=b.dataset.t;render();$("detail").scrollIntoView({behavior:"smooth",block:"start"})});
+$("scrRows").addEventListener("click",e=>{const b=e.target.closest(".row");if(!b)return;state.pick[state.mk==="all"?"all":state.mk]={t:b.dataset.t,m:b.dataset.m};render();$("detail").scrollIntoView({behavior:"smooth",block:"start"})});
+$("stg").addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;state.stage=b.dataset.k;save();render()});
 $("q").addEventListener("input",e=>{state.q=e.target.value;render()});
-function start(d){D=d;render()}
-function reload(){fetch("data.json?"+Date.now()).then(r=>r.ok?r.json():null).then(d=>{if(d&&d.generated!==D.generated){D=d;render()}}).catch(()=>{})}
-setInterval(()=>{if(D&&!window.__DATA__&&document.visibilityState==="visible")reload()},300000);
-document.addEventListener("visibilitychange",()=>{if(D&&!window.__DATA__&&document.visibilityState==="visible")reload()});
-if(window.__DATA__)start(window.__DATA__);
-else fetch("data.json?"+Date.now()).then(r=>{if(!r.ok)throw 0;return r.json()}).then(start).catch(()=>{
-  $("upd").textContent="Chưa có data.json";
-  $("rows").innerHTML=`<li class="empty">Chưa có dữ liệu. Vào tab Actions trên GitHub, chọn “Cập nhật dữ liệu cổ phiếu” rồi bấm “Run workflow”, đợi 2–3 phút rồi tải lại trang.</li>`;
+
+function boot(idx,g){IDX=idx;G=g;render()}
+function reload(){
+  fetch("data/index.json?"+Date.now()).then(r=>r.ok?r.json():null).then(idx=>{
+    if(!idx||idx.generated===IDX.generated)return;
+    for(const k in idx.markets)if(idx.markets[k].updated!==IDX.markets[k]?.updated)delete D.markets[k];
+    return fetch("data/global.json?"+Date.now()).then(r=>r.ok?r.json():G).catch(()=>G).then(g=>boot(idx,g));
+  }).catch(()=>{});
+}
+const live=()=>IDX&&!window.__DATA__&&document.visibilityState==="visible";
+setInterval(()=>{if(live())reload()},300000);
+document.addEventListener("visibilitychange",()=>{if(live())reload()});
+if(window.__DATA__){const P=window.__DATA__;D.markets=P.markets;boot(P.index,P.global)}
+else Promise.all([fetch("data/index.json?"+Date.now()).then(r=>{if(!r.ok)throw 0;return r.json()}),fetch("data/global.json?"+Date.now()).then(r=>r.ok?r.json():null).catch(()=>null)]).then(([i,g])=>boot(i,g)).catch(()=>{
+  $("upd").textContent="Chưa có dữ liệu";
+  $("rows").innerHTML=`<li class="empty">Chưa có dữ liệu. Vào tab Actions trên GitHub, chọn “Cập nhật dữ liệu cổ phiếu” rồi bấm “Run workflow”, đợi vài phút rồi tải lại trang.</li>`;
 });
 }
 </script>

@@ -2,9 +2,8 @@ name: Cập nhật dữ liệu cổ phiếu
 
 on:
   schedule:
-    # Mỗi 30 phút trong giờ giao dịch (giờ UTC): Nhật + Việt Nam, rồi Mỹ
-    - cron: "*/30 0-8 * * 1-5"
-    - cron: "*/30 13-21 * * 1-5"
+    # Mỗi 30 phút trong giờ giao dịch (giờ UTC); script tự chọn thị trường đang mở
+    - cron: "*/30 0-21 * * 1-5"
     # 22:40 UTC = 7:40 sáng giờ Nhật: chốt giá đóng cửa cả 3 thị trường
     - cron: "40 22 * * 1-5"
   workflow_dispatch:   # cho phép bấm "Run workflow" để chạy ngay
@@ -37,7 +36,7 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898692+github-actions[bot]@users.noreply.github.com"
-          git add data.json
+          git add data
           git diff --staged --quiet || git commit -m "Cập nhật dữ liệu $(date -u +%Y-%m-%d)"
           git pull --rebase -q || true
           git push

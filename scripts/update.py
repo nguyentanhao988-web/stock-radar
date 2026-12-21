@@ -54,6 +54,11 @@ MARKETS = {
     "us": {"label": "Mỹ", "universe": "S&P 500", "currency": "USD", "benchmark": ("^GSPC", "S&P 500"), "loader": load_us_universe},
     "jp": {"label": "Nhật", "universe": "75 mã vốn hóa lớn", "currency": "JPY", "benchmark": ("^N225", "Nikkei 225"), "loader": lambda: load_csv("tickers_jp.csv")},
     "vn": {"label": "Việt Nam", "universe": "50 mã HOSE lớn", "currency": "VND", "benchmark": ("^VNINDEX.VN", "VN-Index"), "loader": lambda: load_csv("tickers_vn.csv")},
+    "eu": {"label": "Châu Âu", "universe": "59 mã lớn", "currency": "", "benchmark": ("^STOXX50E", "Euro Stoxx 50"), "loader": lambda: load_csv("tickers_eu.csv")},
+    "kr": {"label": "Hàn Quốc", "universe": "35 mã lớn", "currency": "KRW", "benchmark": ("^KS11", "KOSPI"), "loader": lambda: load_csv("tickers_kr.csv")},
+    "tw": {"label": "Đài Loan", "universe": "30 mã lớn", "currency": "TWD", "benchmark": ("^TWII", "TAIEX"), "loader": lambda: load_csv("tickers_tw.csv")},
+    "hk": {"label": "Hồng Kông", "universe": "39 mã lớn", "currency": "HKD", "benchmark": ("^HSI", "Hang Seng"), "loader": lambda: load_csv("tickers_hk.csv")},
+    "in": {"label": "Ấn Độ", "universe": "40 mã lớn", "currency": "INR", "benchmark": ("^NSEI", "Nifty 50"), "loader": lambda: load_csv("tickers_in.csv")},
 }
 
 
@@ -94,6 +99,7 @@ def download_ohlcv(tickers):
 
 # ---------- Bộ lọc "điều chỉnh trong xu hướng tăng" ----------
 CRITERIA = ["above", "trend", "pullback", "volume", "rsi", "reversal"]
+STAGES = ["confirmed", "setup", "near", "early", "invalid"]
 
 
 def rsi(close, n=14):
@@ -154,11 +160,30 @@ def screen(o, h, l, c, v, ret3, ret6):
         if sig:
             break
     f["reversal"] = bool(sig)
+    # ---- Phân loại giai đoạn (ưu tiên từ trên xuống) ----
+    m20, m50, m200 = ma20.iloc[-1], ma50.iloc[-1], ma200.iloc[-1]
+    drop_now = 1 - last / peak
+    peak_age = 19 - peak_pos
+    near = any(m > 0 and -0.015 <= last / m - 1 <= 0.03 for m in (m20, m50))
+    up = f["above"] and f["trend"]
+    if m50 > m200 and drop >= 0.05 and (last < m50 * 0.97 or last < m200):
+        stage = "invalid"     # setup thất bại: thủng MA50 >3% hoặc thủng MA200
+    elif up and f["pullback"] and f["reversal"] and (f["rsi"] or f["volume"]):
+        stage = "confirmed"   # đã có tín hiệu xác nhận
+    elif up and f["pullback"] and (f["rsi"] or f["volume"]):
+        stage = "setup"       # cấu trúc mua, chờ nến xác nhận
+    elif up and drop_now >= 0.03 and near:
+        stage = "near"        # gần hỗ trợ MA20/MA50
+    elif up and 0.03 <= drop_now <= 0.10 and peak_age <= 10:
+        stage = "early"       # mới bắt đầu điều chỉnh
+    else:
+        stage = None
     info = {
         "ma20": r_(ma20.iloc[-1]), "ma50": r_(ma50.iloc[-1]), "ma200": r_(ma200.iloc[-1]),
         "rsi": round(float(r.iloc[-1]), 1), "rsiMin": round(float(rmin), 1),
         "drop": round(float(drop), 4), "sig": sig[0] if sig else None,
         "volRatio": round(float(seg.mean() / base.mean()), 2) if len(seg) and base.mean() > 0 else None,
+        "dropNow": round(float(drop_now), 4), "peakAge": peak_age, "stage": stage,
     }
     return [int(f[k]) for k in CRITERIA], info
 
@@ -220,6 +245,8 @@ def build_market(key, cfg, fetch=download_ohlcv):
             res = screen(df.Open, df.High, df.Low, df.Close, df.Volume, row["3m"], row["6m"])
             if res:
                 row["f"], row["x"] = res
+                if res[1]["stage"]:
+                    row["s"] = res[1]["stage"]
         stats[t] = row
     for p in PERIODS:
         ranked = sorted((x for x in stats.values() if x[p] is not None), key=lambda x: x[p], reverse=True)
@@ -229,7 +256,14 @@ def build_market(key, cfg, fetch=download_ohlcv):
     scored = sorted((x for x in stats.values() if "f" in x),
                     key=lambda x: (sum(x["f"]), x["3m"] or -9), reverse=True)
     screen_keep = [x["t"] for x in scored if sum(x["f"]) >= 4][:60]
-    keep.update(screen_keep)
+    order = {k: i for i, k in enumerate(STAGES)}
+    staged = sorted((x for x in stats.values() if x.get("s")),
+                    key=lambda x: (order[x["s"]], -(x["3m"] or -9)))
+    stage_counts = {k: sum(1 for x in staged if x["s"] == k) for k in STAGES}
+    # biểu đồ chi tiết: các mã của bộ lọc 6 điều kiện + tối đa 120 mã có giai đoạn
+    detail_keep = list(dict.fromkeys(screen_keep + [x["t"] for x in staged]))[:120]
+    keep.update(detail_keep)
+    staged_light = {x["t"] for x in staged} - set(detail_keep)
 
     bench = None
     if bench_t in closes and closes[bench_t].notna().sum() > 5:
@@ -246,7 +280,7 @@ def build_market(key, cfg, fetch=download_ohlcv):
     series = {t: [r(v, 4) for v in sub[t].tolist()] for t in sub.columns}
     # chi tiết cho biểu đồ lọc: MA20/50/200, khối lượng, RSI (150 phiên gần nhất)
     detail = {}
-    for t in screen_keep:
+    for t in detail_keep:
         c = closes[t].reindex(full_index)
         cc = c.dropna()
         m = {n: cc.rolling(n).mean().reindex(full_index).iloc[-150:] for n in (20, 50, 200)}
@@ -263,7 +297,8 @@ def build_market(key, cfg, fetch=download_ohlcv):
         "label": cfg["label"], "universe": cfg["universe"], "currency": cfg["currency"],
         "asOf": latest.strftime("%Y-%m-%d"), "count": len(stats),
         "updated": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-        "stocks": {t: stats[t] for t in keep if t in stats},
+        "stocks": {t: stats[t] for t in (keep | staged_light) if t in stats},
+        "stages": stage_counts,
         "rankings": rankings, "benchmark": bench,
         "dates": dates, "series": series, "detail": detail,
         "screen": {"criteria": CRITERIA, "list": screen_keep, "counts": [sum(1 for x in scored if sum(x["f"]) == k) for k in range(7)]},
@@ -271,7 +306,8 @@ def build_market(key, cfg, fetch=download_ohlcv):
 
 
 # Giờ mở cửa xấp xỉ theo UTC (dư một chút cho giờ mùa hè/đông và giá đóng cửa)
-OPEN_HOURS_UTC = {"jp": range(0, 7), "vn": range(2, 9), "us": range(13, 22)}
+OPEN_HOURS_UTC = {"jp": range(0, 7), "vn": range(2, 9), "us": range(13, 22), "eu": range(7, 17),
+                  "kr": range(0, 7), "tw": range(1, 6), "hk": range(1, 9), "in": range(3, 11)}
 
 
 def markets_to_update(argv):
@@ -284,33 +320,42 @@ def markets_to_update(argv):
     return [k for k, hrs in OPEN_HOURS_UTC.items() if now.hour in hrs]
 
 
-def main(fetch=download_ohlcv, out=ROOT / "data.json", only=None):
-    data = {"generated": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "markets": {}}
-    old = {}
-    if out.exists():
-        try:
-            old = json.loads(out.read_text(encoding="utf-8")).get("markets", {})
-        except Exception:  # noqa: BLE001
-            pass
+DATA_DIR = ROOT / "data"
+
+
+def main(fetch=download_ohlcv, out_dir=DATA_DIR, only=None):
+    """Ghi data/<thị trường>.json, data/index.json (danh sách) và data/global.json
+    (mọi mã đang có giai đoạn, trên toàn bộ thị trường)."""
+    out_dir.mkdir(parents=True, exist_ok=True)
     only = list(MARKETS) if only is None else only
     if not only:
         print("Không có thị trường nào đang mở cửa, bỏ qua.")
         return
     for key, cfg in MARKETS.items():
         if key not in only:
-            if key in old:
-                data["markets"][key] = old[key]
             continue
         try:
-            data["markets"][key] = build_market(key, cfg, fetch)
-            print(f"{key}: {data['markets'][key]['count']} mã, ngày {data['markets'][key]['asOf']}")
+            m = build_market(key, cfg, fetch)
+            (out_dir / f"{key}.json").write_text(json.dumps(m, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+            print(f"{key}: {m['count']} mã, ngày {m['asOf']}, giai đoạn {m['stages']}")
         except Exception as e:  # noqa: BLE001
-            print(f"{key}: lỗi {e}", file=sys.stderr)
-            if key in old:                     # giữ dữ liệu cũ thay vì để trống
-                data["markets"][key] = old[key]
-    if not data["markets"]:
+            print(f"{key}: lỗi {e}", file=sys.stderr)   # giữ file cũ
+    now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    index, items = {"generated": now, "markets": {}}, []
+    for key in MARKETS:
+        f = out_dir / f"{key}.json"
+        if not f.exists():
+            continue
+        m = json.loads(f.read_text(encoding="utf-8"))
+        index["markets"][key] = {k: m.get(k) for k in ("label", "universe", "currency", "asOf", "updated", "count", "stages")}
+        for t, x in m["stocks"].items():
+            if x.get("s"):
+                items.append({"t": t, "n": x["n"], "m": key, "p": x["p"], "d": x.get("d"), "s": x["s"],
+                              "f": x.get("f"), "3m": x.get("3m"), "6m": x.get("6m")})
+    if not index["markets"]:
         sys.exit("Không thị trường nào có dữ liệu")
-    out.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+    (out_dir / "index.json").write_text(json.dumps(index, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+    (out_dir / "global.json").write_text(json.dumps({"generated": now, "items": items}, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
 
 
 if __name__ == "__main__":
