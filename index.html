@@ -134,6 +134,9 @@ footer{color:var(--mute);font-size:13px;padding:8px 0 30px}
     <h2 style="font-size:20px">Thị trường chung đã giảm thế nào?</h2>
     <div id="rsdMk" class="kpi"></div>
     <p class="hint" id="rsdHint"></p>
+    <h2 style="font-size:18px;margin-top:14px" id="dayTitle">Phiên giảm gần nhất</h2>
+    <p class="hint" id="dayHint" style="margin:2px 0 8px"></p>
+    <ol id="dayRows" style="list-style:none;padding:0;margin:0"></ol>
   </section>
   <section class="card" id="stgCard">
     <h2 style="font-size:20px">Giai đoạn setup</h2>
@@ -168,6 +171,39 @@ table.bt th{font-size:12px;color:var(--mute);font-weight:600}
 #eqBox{height:min(58vw,300px);min-height:220px}
 .warn{font-size:14px;color:var(--mute);padding-left:18px;margin:6px 0 0}.warn li{margin-bottom:4px}
 </style>
+<style>
+#viewWatch .card{margin-bottom:12px}
+.wadd{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr) auto;gap:8px;align-items:end}
+@media(max-width:520px){.wadd{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.wadd button{grid-column:1/-1}}
+.wadd label{font-size:13px;color:var(--mute);display:block}
+.wadd input{width:100%;font-size:16px;min-height:44px;border:1px solid var(--line);border-radius:10px;padding:0 10px;background:var(--panel);color:var(--ink)}
+.btn{min-height:44px;border:0;border-radius:10px;background:#0b0c0d;color:#fff;font-weight:600;padding:0 16px}
+.btn2{min-height:36px;border:1px solid var(--line);border-radius:8px;background:none;padding:0 10px;font-size:14px}
+#wSug{list-style:none;padding:0;margin:6px 0 0;border:1px solid var(--line);border-radius:10px;overflow:hidden}
+#wSug:empty{display:none}#wSug button{display:block;width:100%;text-align:start;border:0;border-bottom:1px solid var(--line);background:var(--panel);padding:10px;font-size:15px;min-height:44px}
+.wcard{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:12px;margin-bottom:8px}
+.wtop{display:flex;justify-content:space-between;gap:10px;align-items:flex-start}
+.wpct{font-family:"Inter Tight";font-weight:700;font-size:26px;text-align:end;line-height:1}
+.wgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,120px),1fr));gap:6px 12px;margin:10px 0 8px;font-size:13px;color:var(--mute)}
+.wgrid b{display:block;font-size:15px;color:var(--ink)}
+.wact{display:flex;gap:6px;flex-wrap:wrap}
+</style>
+<div id="viewWatch" class="wrap" hidden>
+  <section class="card">
+    <h2 style="font-size:20px">Thêm cổ phiếu theo dõi</h2>
+    <form class="wadd" id="wForm" autocomplete="off">
+      <div><label for="wQ">Mã hoặc tên</label><input id="wQ" placeholder="VD: AAPL, 7203, FPT, Vàng…"></div>
+      <div><label for="wP">Giá theo dõi</label><input id="wP" inputmode="decimal" placeholder="Giá hiện tại"></div>
+      <button class="btn" type="submit">Thêm</button>
+    </form>
+    <ul id="wSug"></ul>
+    <p class="hint" id="wMsg">Để trống giá theo dõi thì dùng giá hiện tại. Danh sách lưu trên điện thoại này.</p>
+  </section>
+  <h2 style="font-size:22px;margin:8px 0" id="wTitle">Danh sách theo dõi</h2>
+  <div id="wList"></div>
+  <p class="hint">RS = sức mạnh giá 1–99 so với các mã cùng thị trường (cao là mạnh). "Mạnh khi giảm" = điểm 0–100 của tab Mạnh khi giảm. "Khi TT giảm 1%" = trung bình mã thay đổi bao nhiêu ở các phiên thị trường giảm trong 60 phiên. Giá trễ ~15–20 phút.</p>
+</div>
+
 <div id="viewBt" class="wrap" hidden>
   <section class="card">
     <div class="seg" id="hz" role="group" aria-label="Thời gian giữ" style="margin-bottom:12px"></div>
@@ -275,12 +311,13 @@ function load(k){
 function render(){
   if(state.mk==="all"&&state.mode==="top")state.mk="us";
   if(state.mk!=="all"&&!IDX.markets[state.mk])state.mk=Object.keys(IDX.markets)[0];
-  seg($("mode"),[["score","Điểm mua"],["giam","Mạnh khi giảm"],["vcp","VCP"],["sepa","SEPA"],["top","Tăng mạnh"],["scr","Giai đoạn"],["bt","Kiểm chứng"]],"mode");
-  $("viewTop").hidden=state.mode!=="top";$("viewScr").hidden=state.mode==="top"||state.mode==="bt";$("viewBt").hidden=state.mode!=="bt";$("pd").style.display=state.mode==="top"?"":"none";
+  seg($("mode"),[["watch","Theo dõi"],["score","Điểm mua"],["giam","Mạnh khi giảm"],["vcp","VCP"],["sepa","SEPA"],["top","Tăng mạnh"],["scr","Giai đoạn"],["bt","Kiểm chứng"]],"mode");
+  $("viewTop").hidden=state.mode!=="top";$("viewScr").hidden=["top","bt","watch"].includes(state.mode);$("viewBt").hidden=state.mode!=="bt";$("viewWatch").hidden=state.mode!=="watch";$("mk").style.display=state.mode==="watch"?"none":"";$("pd").style.display=state.mode==="top"?"":"none";
   $("stgCard").hidden=state.mode!=="scr";$("viewScr").classList.toggle("score",["score","sepa","vcp","giam"].includes(state.mode));$("rsdCard").hidden=state.mode!=="giam";
   seg($("mk"),(state.mode!=="top"?[["all","Tất cả"]]:[]).concat(Object.entries(IDX.markets).map(([k,v])=>[k,v.label])),"mk");
   $("sample").style.display=IDX.sample?"block":"none";
   if(state.mode==="bt")return renderBt();
+  if(state.mode==="watch")return renderWatch();
   if(state.mk==="all"){$("upd").textContent=`Quét ${Object.values(IDX.markets).reduce((a,m)=>a+(m.count||0),0)} mã ở ${Object.keys(IDX.markets).length} thị trường · cập nhật ${new Date(IDX.generated).toLocaleString("vi-VN",{dateStyle:"short",timeStyle:"short"})}`;state.mode==="score"?renderScore():state.mode==="sepa"?renderSepa():state.mode==="vcp"?renderVcp():state.mode==="giam"?renderRsd():renderScr();return}
   if(!D.markets[state.mk]){$("upd").textContent="Đang tải dữ liệu…";const k=state.mk;load(k).then(()=>{if(state.mk===k)render()}).catch(()=>{$("upd").textContent="Không tải được dữ liệu thị trường này"});return}
   const m=M(),per=PERIODS.find(p=>p[0]===state.p);
@@ -403,6 +440,23 @@ function vcpBox(s,cur){
   return `<p class="hint" style="margin:0 0 6px;color:${S[1]};font-weight:600">${esc(S[0])}</p><ul class="clist" style="margin:0 0 12px">${items.map(([a,b])=>`<li><b style="font-weight:600">${esc(a)}</b><span>${esc(b)}</span></li>`).join("")}</ul>`;
 }
 const RSD=["Giảm ít hơn thị trường","MA20 > MA50 & giữ MA50","Khối lượng thấp khi giảm","Hồi phục sớm & mạnh hơn"];
+const dcTxt=v=>v==null?"—":v<0?`tăng ${Math.abs(v).toFixed(2)}% khi TT giảm 1%`:`giảm ${v.toFixed(2)}% khi TT giảm 1%`;
+function renderDay(all){
+  const P=v=>v==null?"—":(v>0?"+":"")+(v*100).toFixed(1)+"%";
+  const mks=Object.entries(IDX.markets).filter(([k,v])=>v.rsd&&v.rsd.day&&(all||k===state.mk));
+  if(!mks.length){$("dayTitle").textContent="Phiên giảm gần nhất";$("dayHint").textContent="Chưa có dữ liệu.";$("dayRows").innerHTML="";return}
+  $("dayTitle").textContent=mks.length===1?`Phiên giảm gần nhất: ${fmtD(mks[0][1].rsd.day.D)}${mks[0][1].rsd.day.today?" (hôm nay)":""}`:"Phiên giảm gần nhất của từng thị trường";
+  $("dayHint").textContent=mks.map(([k,v])=>{const d=v.rsd.day;return `${v.label} ${fmtD(d.D)}${d.today?" (hôm nay)":""}: ${v.rsd.src} ${P(d.r)}${!d.today&&v.rsd.dayLast!=null?` · phiên mới nhất ${P(v.rsd.dayLast)}`:""}`}).join(" · ")+". Danh sách: mã giảm ít hơn (hoặc tăng) trong phiên đó, kèm khối lượng và khả năng hồi phục.";
+  let items=all?(G?G.items:[]):Object.entries(M().stocks).map(([t,x])=>({...x,t,m:state.mk}));
+  items=items.filter(x=>x.rsd&&x.rsd.day&&IDX.markets[x.m]?.rsd?.day&&x.rsd.day.r>IDX.markets[x.m].rsd.day.r)
+    .sort((a,b)=>(b.rsd.day.r-IDX.markets[b.m].rsd.day.r)-(a.rsd.day.r-IDX.markets[a.m].rsd.day.r)).slice(0,20);
+  $("dayRows").innerHTML=items.length?items.map(x=>{const R=x.rsd,dy=R.day,mr=IDX.markets[x.m].rsd.day.r,on=state.pick[pickKey()]?.t===x.t;
+    const vOk=dy.v!=null&&dy.v<1;
+    return `<li><button class="row" data-t="${esc(x.t)}" data-m="${esc(x.m)}" aria-pressed="${on}" style="padding:8px 10px">
+      <span class="rk" style="font-size:15px">${esc(short(x.t))}</span><span class="tk"><small>${esc(x.n)}${all?" · "+esc(IDX.markets[x.m].label):""}</small>
+      <small style="white-space:normal">Phiên đó: <b class="${cls(dy.r)}">${P(dy.r)}</b> (TT ${P(mr)}) · KL ${dy.v==null?"—":Math.round(dy.v*100)+"% TB"} ${dy.r<0?`<b class="${vOk?"up":"down"}">${vOk?"✓ thấp khi giảm":"✗ cao khi giảm"}</b>`:`<b class="up">${dy.v!=null&&dy.v>=1?"✓ tăng giá có KL":"tăng giá"}</b>`} · Hồi phục <b class="${R.f[3]?"up":"down"}">${R.f[3]?"✓":"✗"}</b></small></span>
+      <span class="sc ${cls(dy.r-mr)}">${P(dy.r-mr)}<small>so với TT</small></span></button></li>`}).join(""):`<li class="empty">Chưa có mã nào giảm ít hơn thị trường trong phiên đó.</li>`;
+}
 const fmtD=d=>d?d.slice(8,10)+"/"+d.slice(5,7):"—";
 function renderRsd(){
   const all=state.mk==="all",P=v=>(v>0?"+":"")+(v*100).toFixed(1)+"%";
@@ -414,12 +468,13 @@ function renderRsd(){
   if(all)items=(G?G.items:[]).filter(x=>x.rsd);
   else items=Object.entries(M().stocks).filter(([t,x])=>x.rsd).map(([t,x])=>({...x,t,m:state.mk}));
   items.sort((a,b)=>b.rsd.top-a.rsd.top||b.rsd.sc-a.rsd.sc);
+  renderDay(all);
   const top=items.filter(x=>x.rsd.top),rest=items.filter(x=>!x.rsd.top&&x.rsd.sc>=50).slice(0,60);
   $("scrTitle").textContent=`${top.length} mã ưu tiên cao nhất · ${all?"tất cả thị trường":IDX.markets[state.mk].label}`;
   $("scrRows").innerHTML=`<li class="sub" style="color:#0a8a4a">Ưu tiên cao nhất: giảm ít hơn thị trường, giữ MA50, hồi phục trước thị trường</li>`+
     (top.length?top.map((x,i)=>rsdRow(x,i,all)).join(""):`<li class="empty" style="padding:4px 0 10px">Chưa có mã nào đạt cả 3 điều.</li>`)+
     (rest.length?`<li class="sub">Khác (điểm ≥ 50)</li>`+rest.map((x,i)=>rsdRow(x,top.length+i,all)).join(""):"");
-  $("scrNote").textContent="Điểm 0–100: giảm ít hơn thị trường (35) + MA20 trên MA50 và giữ MA50 trong đợt giảm (25) + khối lượng phiên giảm thấp hơn phiên tăng (10) + chạm đáy không muộn hơn thị trường và hồi phục mạnh hơn (30). Thị trường = chỉ số (S&P 500, Nikkei 225); Việt Nam dùng trung bình 50 mã vì không có dữ liệu VN-Index.";
+  $("scrNote").textContent="Điểm 0–100, coi trọng nhất việc giảm ít hơn thị trường (50 điểm: 25 theo đợt giảm lớn + 25 theo từng phiên thị trường giảm trong 60 phiên) + MA20 trên MA50 và giữ MA50 (20) + khối lượng phiên giảm thấp hơn phiên tăng (10) + chạm đáy không muộn hơn thị trường và hồi phục mạnh hơn (20). Thị trường = chỉ số (S&P 500, Nikkei 225); Việt Nam dùng trung bình 50 mã vì không có dữ liệu VN-Index.";
   const key=pickKey();let pk=state.pick[key];
   if(!pk||!items.some(x=>x.t===pk.t))pk=state.pick[key]=items[0]?{t:items[0].t,m:items[0].m}:null;
   showDetail(pk);
@@ -430,12 +485,13 @@ function rsdRow(x,i,all){
     <span class="rk">${i+1}</span><span class="tk">${esc(short(x.t))}${all?`<span class="badge" style="--c:#475569">${esc(IDX.markets[x.m]?.label||x.m)}</span>`:""}<small>${esc(x.n)}</small>
     <span class="px">${esc(price(x.p,cur))} <em class="${cls(x.d)}">${x.d==null?"":pct(x.d)+" 1 ngày"}</em></span>
     <small style="white-space:normal">Đợt giảm: <b class="${cls(R.dd)}">${P(R.dd)}</b> (TT ${P(MK.dd)}) · Hồi: <b class="${cls(R.rec)}">${P(R.rec)}</b> (TT ${P(MK.rec)})</small>
+    <small style="white-space:normal">Mỗi phiên TT giảm: <b class="${R.dc!=null&&R.dc<1?"up":"down"}">${esc(dcTxt(R.dc))}</b></small>
     <span class="dots">${R.f.map((v,k)=>`<i class="${v?"on":""}" title="${esc(RSD[k])}"></i>`).join("")}</span></span>
     <span class="sc" style="color:${scC(R.sc)}">${R.sc}<small>điểm</small></span></button></li>`;
 }
 function rsdBox(s,m,cur){
   const R=s.rsd,MK=m.rsd||{},P=v=>v==null?"—":(v>0?"+":"")+(v*100).toFixed(1)+"%";
-  const why=[`Từ ${fmtD(MK.P)} đến ${fmtD(MK.T)}: mã ${P(R.dd)}, thị trường ${P(MK.dd)}`,
+  const why=[`Từ ${fmtD(MK.P)} đến ${fmtD(MK.T)}: mã ${P(R.dd)}, thị trường ${P(MK.dd)} · 60 phiên gần nhất: ${dcTxt(R.dc)}`,
     `${s.x&&s.x.ma20>s.x.ma50?"MA20 trên MA50":"MA20 dưới MA50"} · lúc thấp nhất cách MA50 ${P(R.held)}`,
     R.volR==null?"Không đủ phiên để so sánh":`KL phiên giảm bằng ${Math.round(R.volR*100)}% KL phiên tăng`,
     `Đáy của mã ${fmtD(R.low)} (thị trường ${fmtD(MK.T)}) · từ đáy thị trường: mã ${P(R.rec)}, thị trường ${P(MK.rec)}`];
@@ -443,6 +499,60 @@ function rsdBox(s,m,cur){
     <ul class="clist" style="margin:0 0 12px">${RSD.map((l,i)=>`<li class="${R.f[i]?"ok":"no"}"><b>${esc(l)}</b><span>${esc(why[i])}</span></li>`).join("")}</ul>
     <p class="hint" style="margin:0 0 4px">So với thị trường từ đỉnh ${fmtD(MK.P)} (%)</p><div class="cx" style="height:180px"><canvas id="cmpC" aria-label="So sánh với thị trường"></canvas></div>`;
 }
+let Q=null,qLoading=false,wSel=null;
+const WKEY="radar_watch";
+const wLoad=()=>{try{return JSON.parse(localStorage.getItem(WKEY)||"[]")}catch(e){return []}};
+const wSave=a=>{try{localStorage.setItem(WKEY,JSON.stringify(a))}catch(e){}};
+const qGet=(t,m)=>Q&&Q.q.find(x=>x.t===t&&x.m===m);
+function parseNum(raw,cur){raw=(raw||"").trim().replace(/\s/g,"");if(!raw)return null;
+  if(raw.includes(","))raw=raw.replace(/\./g,"").replace(",",".");
+  else if((cur==="VND"||cur==="KRW")&&/^\d{1,3}(\.\d{3})+$/.test(raw))raw=raw.replace(/\./g,"");
+  const v=parseFloat(raw);return v>0?v:null}
+function loadQ(){if(Q||qLoading)return;if(window.__DATA__&&window.__DATA__.quotes){Q=window.__DATA__.quotes;return}qLoading=true;fetch("data/quotes.json?"+Date.now()).then(r=>r.ok?r.json():null).then(d=>{Q=d||{q:[]};qLoading=false;if(state.mode==="watch")render()}).catch(()=>{Q={q:[]};qLoading=false})}
+function wAdd(t,m,price){
+  const a=wLoad(),q=qGet(t,m);if(!q)return false;
+  const p=price!=null&&!isNaN(price)&&price>0?price:q.p;
+  const ex=a.find(x=>x.t===t&&x.m===m);
+  if(ex){ex.price=p;ex.date=new Date().toISOString().slice(0,10)}else a.unshift({t,m,price:p,date:new Date().toISOString().slice(0,10)});
+  wSave(a);return true;
+}
+function renderWatch(){
+  if(!Q){loadQ();$("wList").innerHTML=`<p class="hint">Đang tải giá…</p>`;$("upd").textContent="Đang tải giá…";return}
+  $("upd").textContent=`Giá cập nhật ${new Date(Q.generated||IDX.generated).toLocaleString("vi-VN",{dateStyle:"short",timeStyle:"short"})}`;
+  const a=wLoad(),P=v=>v==null?"—":(v>0?"+":"")+(v*100).toFixed(1)+"%";
+  $("wTitle").textContent=`Danh sách theo dõi · ${a.length} mã`;
+  $("wList").innerHTML=a.length?a.map((w,i)=>{const q=qGet(w.t,w.m),cur=IDX.markets[w.m]?.currency;
+    if(!q)return `<div class="wcard"><b>${esc(short(w.t))}</b> <span class="hint">không còn trong danh sách quét</span> <button class="btn2" data-del="${i}">Xóa</button></div>`;
+    const ch=q.p/w.price-1,S=q.s?stg(q.s):null;
+    return `<div class="wcard"><div class="wtop"><div><b style="font-size:18px">${esc(short(w.t))}</b> <span class="badge" style="--c:#475569">${esc(IDX.markets[w.m]?.label||w.m)}</span>${S?`<span class="badge" style="--c:${S[3]}">${esc(S[1])}</span>`:""}<div class="hint" style="margin:2px 0 0">${esc(q.n)}</div></div>
+      <div class="wpct ${cls(ch)}">${P(ch)}<div class="hint" style="font-family:Inter;font-weight:500;margin:4px 0 0">từ giá theo dõi</div></div></div>
+      <div class="wgrid"><div>Giá theo dõi<b>${esc(price(w.price,cur))}</b>${esc(fmtD(w.date))}/${esc(w.date.slice(2,4))}</div><div>Giá hiện tại<b>${esc(price(q.p,cur))}</b><span class="${cls(q.d)}">${P(q.d)} 1 ngày</span></div>
+        <div>1 tháng / 3 tháng<b><span class="${cls(q["1m"])}">${P(q["1m"])}</span> / <span class="${cls(q["3m"])}">${P(q["3m"])}</span></b></div>
+        <div>Sức mạnh RS<b>${q.rs==null?"—":q.rs+"/99"}</b></div><div>Điểm mua<b style="color:${q.sc!=null?scC(q.sc):"inherit"}">${q.sc??"—"}</b></div>
+        <div>Mạnh khi giảm<b style="color:${q.g!=null?scC(q.g):"inherit"}">${q.g??"—"}</b></div><div>Khi TT giảm 1%<b class="${q.dc!=null&&q.dc<1?"up":"down"}">${q.dc==null?"—":(q.dc<0?"tăng ":"giảm ")+Math.abs(q.dc).toFixed(2)+"%"}</b></div>
+        <div>Xu hướng<b class="${q.up?"up":"down"}">${q.up==null?"—":q.up?"Trên MA50 & MA200":"Dưới MA50/MA200"}</b></div></div>
+      <div class="wact"><button class="btn2" data-edit="${i}">Sửa giá theo dõi</button><button class="btn2" data-view="${i}">Xem biểu đồ</button><button class="btn2" data-del="${i}">Xóa</button></div></div>`}).join(""):`<p class="empty">Chưa có mã nào. Gõ mã hoặc tên ở ô trên để thêm, hoặc bấm "☆ Theo dõi" ở phần chi tiết của một mã trong các tab khác.</p>`;
+}
+function wSuggest(){
+  const v=$("wQ").value.trim().toLowerCase();wSel=null;
+  if(!Q||v.length<1){$("wSug").innerHTML="";return}
+  const r=Q.q.filter(x=>short(x.t).toLowerCase().startsWith(v)||x.t.toLowerCase().startsWith(v)||x.n.toLowerCase().includes(v)).slice(0,8);
+  $("wSug").innerHTML=r.map(x=>`<li><button type="button" data-t="${esc(x.t)}" data-m="${esc(x.m)}"><b>${esc(short(x.t))}</b> · ${esc(x.n)} · ${esc(IDX.markets[x.m]?.label||x.m)} · ${esc(price(x.p,IDX.markets[x.m]?.currency))}</button></li>`).join("");
+}
+$("wQ").addEventListener("input",()=>{loadQ();wSuggest()});
+$("wSug").addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;const q=qGet(b.dataset.t,b.dataset.m);wSel={t:q.t,m:q.m};$("wQ").value=`${short(q.t)} · ${q.n}`;$("wP").value="";$("wP").placeholder=String(q.p);$("wSug").innerHTML=""});
+$("wForm").addEventListener("submit",e=>{e.preventDefault();
+  if(!wSel){const v=$("wQ").value.trim().toLowerCase(),q=Q&&Q.q.find(x=>short(x.t).toLowerCase()===v||x.t.toLowerCase()===v);if(q)wSel={t:q.t,m:q.m}}
+  if(!wSel){$("wMsg").textContent="Chưa tìm thấy mã. Hãy gõ rồi chọn trong danh sách gợi ý.";return}
+  const p=parseNum($("wP").value,IDX.markets[wSel.m]?.currency);
+  wAdd(wSel.t,wSel.m,p);$("wMsg").textContent=`Đã thêm ${short(wSel.t)}.`;$("wQ").value="";$("wP").value="";wSel=null;render()});
+$("wList").addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;const a=wLoad();
+  if(b.dataset.del!=null){a.splice(+b.dataset.del,1);wSave(a);render()}
+  else if(b.dataset.edit!=null){const w=a[+b.dataset.edit],card=b.closest(".wcard");
+    card.querySelector(".wact").innerHTML=`<input class="wedit" inputmode="decimal" value="${esc(w.price)}" style="font-size:16px;min-height:40px;border:1px solid var(--line);border-radius:8px;padding:0 8px;width:9em"><button class="btn2" data-save="${b.dataset.edit}">Lưu</button>`;
+    card.querySelector(".wedit").focus()}
+  else if(b.dataset.save!=null){const v=parseNum(b.closest(".wcard").querySelector(".wedit").value,IDX.markets[a[+b.dataset.save].m]?.currency);if(v>0){a[+b.dataset.save].price=v;wSave(a)}render()}
+  else if(b.dataset.view!=null){const w=a[+b.dataset.view];state.mode="score";state.mk=w.m;state.pick["score-"+w.m]={t:w.t,m:w.m};save();render();setTimeout(()=>$("detail").scrollIntoView({behavior:"smooth"}),300)}});
 function renderSepa(){
   const all=state.mk==="all";let items;
   if(all)items=(G?G.items:[]).filter(x=>x.sp!=null&&x.sp>=7);
@@ -519,12 +629,15 @@ function sepaBox(s,cur){
 function drawDetail(m,t){
   const box=$("detail"),s=m.stocks[t];if(!t||!s){box.hidden=true;return}
   box.hidden=false;const x=s.x,dt=m.detail[t],cur=m.currency,S=s.s?stg(s.s):null;
-  if(!dt||!x){box.innerHTML=`<div class="chart-h"><h2>${esc(short(t))} · ${esc(s.n)}</h2><span>${esc(price(s.p,cur))}</span></div><p class="hint">Mã này chưa có biểu đồ chi tiết (chỉ lưu biểu đồ cho 120 mã ưu tiên mỗi thị trường).</p>`;return}
+  const mkey=Object.keys(IDX.markets).find(k=>D.markets[k]===m),inW=wLoad().some(w=>w.t===t&&w.m===mkey);
+  const star=`<button class="btn2" id="starBtn" data-t="${esc(t)}" data-m="${esc(mkey)}" style="margin:0 0 8px">${inW?"★ Đang theo dõi":"☆ Theo dõi mã này"}</button>`;
+  if(!dt||!x){box.innerHTML=`<div class="chart-h"><h2>${esc(short(t))} · ${esc(s.n)}</h2><span>${esc(price(s.p,cur))}</span></div>${star}<p class="hint">Mã này chưa có biểu đồ chi tiết (chỉ lưu biểu đồ cho 120 mã ưu tiên mỗi thị trường).</p>`;return}
   const f2=v=>v==null?"—":price(v,cur);
   const why=[`Giá ${f2(s.p)} · MA50 ${f2(x.ma50)} · MA200 ${f2(x.ma200)}`,`3 tháng ${pct(s["3m"])} · 6 tháng ${pct(s["6m"])}`,
     `Giảm ${(x.drop*100).toFixed(1)}% từ đỉnh 20 phiên · MA20 ${f2(x.ma20)}`,x.volRatio==null?"Chưa có nhịp chỉnh rõ":`KL nhịp chỉnh bằng ${Math.round(x.volRatio*100)}% KL trước đỉnh`,
     `RSI ${x.rsi} · thấp nhất 10 phiên ${x.rsiMin}`,x.sig?`Có: ${x.sig}`:"Chưa có"];
   box.innerHTML=`<div class="chart-h"><h2>${esc(short(t))} · ${esc(s.n)}</h2><span>${esc(price(s.p,cur))} · ${(state.mode==="sepa"||state.mode==="vcp")&&s.sp?"SEPA "+spN(s)+"/8":"đạt "+s.f.reduce((a,b)=>a+b,0)+"/6"}${S?`<span class="badge" style="--c:${S[3]}">${esc(S[1])}</span>`:""}</span></div>
+    ${star}
     ${s.vcp&&state.mode==="vcp"?vcpBox(s,cur):""}
     ${s.rsd&&state.mode==="giam"?rsdBox(s,m,cur):""}
     ${s.sc!=null&&!["sepa","vcp","giam"].includes(state.mode)?`<div style="display:flex;align-items:center;gap:12px;margin:4px 0 10px"><b class="big" style="font-size:44px;color:${scC(s.sc)}">${s.sc}</b><span class="hint" style="margin:0">điểm đáng mua / 100</span></div>
@@ -568,6 +681,11 @@ $("rows").addEventListener("click",e=>{
 $("crit").addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;const i=+b.dataset.i,k=state.req.indexOf(i);
   if(k>=0)state.req.splice(k,1);else state.req.push(i);state.req.sort();save();render()});
 $("scrRows").addEventListener("click",e=>{const b=e.target.closest(".row");if(!b)return;state.pick[pickKey()]={t:b.dataset.t,m:b.dataset.m};render();$("detail").scrollIntoView({behavior:"smooth",block:"start"})});
+$("detail").addEventListener("click",e=>{const b=e.target.closest("#starBtn");if(!b)return;
+  const a=wLoad(),i=a.findIndex(w=>w.t===b.dataset.t&&w.m===b.dataset.m);
+  if(i>=0){a.splice(i,1);wSave(a);b.textContent="☆ Theo dõi mã này"}
+  else{const mm=D.markets[b.dataset.m],st=mm&&mm.stocks[b.dataset.t];if(st){a.unshift({t:b.dataset.t,m:b.dataset.m,price:st.p,date:new Date().toISOString().slice(0,10)});wSave(a);b.textContent="★ Đang theo dõi (giá "+price(st.p,mm.currency)+")"}}});
+$("dayRows").addEventListener("click",e=>{const b=e.target.closest(".row");if(!b)return;state.pick[pickKey()]={t:b.dataset.t,m:b.dataset.m};render();$("detail").scrollIntoView({behavior:"smooth",block:"start"})});
 $("stg").addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;state.stage=b.dataset.k;save();render()});
 $("q").addEventListener("input",e=>{state.q=e.target.value;render()});
 
@@ -576,6 +694,7 @@ function reload(){
   fetch("data/index.json?"+Date.now()).then(r=>r.ok?r.json():null).then(idx=>{
     if(!idx||idx.generated===IDX.generated)return;
     for(const k in idx.markets)if(idx.markets[k].updated!==IDX.markets[k]?.updated)delete D.markets[k];
+    Q=null;
     return fetch("data/global.json?"+Date.now()).then(r=>r.ok?r.json():G).catch(()=>G).then(g=>boot(idx,g));
   }).catch(()=>{});
 }

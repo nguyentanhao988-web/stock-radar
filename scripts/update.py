@@ -376,18 +376,29 @@ def build_market(key, cfg, fetch=download_ohlcv):
         try:
             mline, msrc = resilience.market_line(closes, list(names), bench_t)
             P, T, dd_m, rec_m = resilience.decline_window(mline)
+            mret = mline.pct_change()
+            D, mD = resilience.last_down_day(mline)
             for t, x in stats.items():
-                res = resilience.score_stock(closes[t], ohlcv["Volume"][t], P, T, dd_m, rec_m)
+                res = resilience.score_stock(closes[t], ohlcv["Volume"][t], P, T, dd_m, rec_m, mret, D)
                 if res:
                     x["rsd"] = res
             rsd_list = [x["t"] for x in sorted((x for x in stats.values() if x.get("rsd")),
                                                key=lambda x: (-x["rsd"]["top"], -x["rsd"]["sc"]))]
             rsd_info = {"P": P.strftime("%Y-%m-%d"), "T": T.strftime("%Y-%m-%d"), "dd": round(dd_m, 4),
                         "rec": round(rec_m, 4), "src": bench_name if msrc == "chỉ số" else "Trung bình các mã",
-                        "top": sum(1 for t in rsd_list if stats[t]["rsd"]["top"])}
+                        "top": sum(1 for t in rsd_list if stats[t]["rsd"]["top"]),
+                        "day": None if D is None else {"D": D.strftime("%Y-%m-%d"), "r": round(mD, 4),
+                                                        "today": D == mline.index[-1]},
+                        "dayLast": round(float(mret.iloc[-1]), 4)}
+            # mã chống chịu tốt trong phiên giảm gần nhất
+            if D is not None:
+                day_list = sorted((x for x in stats.values() if x.get("rsd") and x["rsd"].get("day")
+                                   and x["rsd"]["day"]["r"] > mD),
+                                  key=lambda x: -(x["rsd"]["day"]["r"] - mD))
+                rsd_list = list(dict.fromkeys(rsd_list[:60] + [x["t"] for x in day_list[:40]]))
         except Exception as e:  # noqa: BLE001
             print(f"{key}: lỗi phần mạnh khi giảm {e}", file=sys.stderr)
-    rsd_keep = rsd_list[:60]
+    rsd_keep = rsd_list[:100]
     by_score = [x["t"] for x in sorted((x for x in stats.values() if "sc" in x), key=lambda x: -x["sc"])]
     sepa_all = sorted((x for x in stats.values() if "sp" in x and sum(x["sp"]) >= 7),
                       key=lambda x: (-sum(x["sp"]), -(x["rs"] or 0)))
@@ -433,6 +444,11 @@ def build_market(key, cfg, fetch=download_ohlcv):
         "updated": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "stocks": {t: stats[t] for t in (keep | staged_light | top_scored | {x["t"] for x in sepa_all} | set(rsd_keep)) if t in stats},
         "rsd": rsd_info,
+        "quotes": [{"t": t, "n": x["n"], "p": x["p"], "d": x.get("d"), "1m": x.get("1m"), "3m": x.get("3m"),
+                    "rs": x.get("rs"), "sc": x.get("sc"), "s": x.get("s"),
+                    "up": x["f"][0] if x.get("f") else None,
+                    "g": x["rsd"]["sc"] if x.get("rsd") else None, "dc": x["rsd"]["dc"] if x.get("rsd") else None}
+                   for t, x in stats.items()],
         "mser": None if mline is None else [r(v, 4) for v in mline.reindex(sub.index).tolist()],
         "sepa": len(sepa_pass),
         "vcp": {k: sum(1 for t in vcp_list if stats[t]["vcp"]["st"] == k) for k in ("buy", "near", "forming")},
@@ -473,6 +489,8 @@ def main(fetch=download_ohlcv, out_dir=DATA_DIR, only=None):
             continue
         try:
             m = build_market(key, cfg, fetch)
+            (out_dir / f"q_{key}.json").write_text(json.dumps({"m": key, "q": m.pop("quotes")}, ensure_ascii=False,
+                                                              separators=(",", ":")), encoding="utf-8")
             (out_dir / f"{key}.json").write_text(json.dumps(m, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
             print(f"{key}: {m['count']} mã, ngày {m['asOf']}, giai đoạn {m['stages']}")
         except Exception as e:  # noqa: BLE001
@@ -494,6 +512,14 @@ def main(fetch=download_ohlcv, out_dir=DATA_DIR, only=None):
     if not index["markets"]:
         sys.exit("Không thị trường nào có dữ liệu")
     (out_dir / "index.json").write_text(json.dumps(index, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+    quotes = []
+    for key in MARKETS:
+        f = out_dir / f"q_{key}.json"
+        if f.exists():
+            for q in json.loads(f.read_text(encoding="utf-8"))["q"]:
+                quotes.append({**q, "m": key})
+    (out_dir / "quotes.json").write_text(json.dumps({"generated": now, "q": quotes}, ensure_ascii=False,
+                                                    separators=(",", ":")), encoding="utf-8")
     (out_dir / "global.json").write_text(json.dumps({"generated": now, "items": items}, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
 
 
