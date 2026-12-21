@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Radar cổ phiếu tăng mạnh</title>
+<meta name="description" content="Xếp hạng cổ phiếu tăng mạnh nhất 1, 3, 6 tháng ở Mỹ, Nhật và Việt Nam, kèm biểu đồ đường.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#d5dbe0,#16191c);--panel:light-dark(#fff,#1f2327);--ink:light-dark(#0b0c0d,#f2f4f5);--mute:light-dark(#5a6470,#9aa4ad);--line:light-dark(#c3cad1,#2d3338);--up:light-dark(#0a8a4a,#33d17a);--down:light-dark(#e8251a,#ff5a4f);--acc:#e8251a}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;overflow-x:clip;padding-bottom:env(safe-area-inset-bottom)}
+h1,h2,.big{font-family:"Inter Tight",Inter,sans-serif;font-weight:700;line-height:1.05;margin:0}
+button{font:inherit;color:inherit;cursor:pointer}
+button:focus-visible,input:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+.wrap{max-width:1100px;margin:0 auto;padding:0 16px}
+.up{color:var(--up)}.down{color:var(--down)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+header{background:#0b0c0d;color:#fff;padding:18px 0 14px}
+header .wrap{display:flex;flex-wrap:wrap;align-items:end;justify-content:space-between;gap:8px 16px}
+header h1{font-size:clamp(26px,6vw,40px)}
+header h1 b{color:var(--acc)}
+#upd{color:#aab3bb;font-size:13px}
+.ctl{display:flex;flex-wrap:wrap;gap:10px;padding:14px 0}
+.seg{display:flex;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:3px;flex:1 1 280px}
+.seg button{flex:1;min-height:44px;border:0;background:none;border-radius:9px;font-weight:600;font-size:15px}
+.seg button[aria-pressed=true]{background:#0b0c0d;color:#fff}
+#sample{display:none;background:#fff3c4;color:#5a4500;border-radius:10px;padding:8px 12px;font-size:14px;margin-bottom:10px}
+</style>
+<header><div class="wrap">
+  <h1>Radar cổ phiếu <b>tăng mạnh</b></h1>
+  <div id="upd">Đang tải dữ liệu…</div>
+</div></header>
+<div class="wrap">
+  <div class="ctl">
+    <div class="seg" id="mk" role="group" aria-label="Thị trường"></div>
+    <div class="seg" id="pd" role="group" aria-label="Khoảng thời gian"></div>
+  </div>
+  <div id="sample">Đang hiển thị dữ liệu mẫu (giá tạo ngẫu nhiên) để xem giao diện. Dữ liệu thật sẽ có sau khi GitHub chạy lần đầu.</div>
+</div>
+
+<style>
+.hero{display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
+@media(min-width:900px){.hero{grid-template-columns:minmax(0,5fr) minmax(0,3fr)}}
+.card{background:var(--panel);border-radius:16px;padding:16px;border:1px solid var(--line)}
+.lead{display:flex;flex-direction:column;justify-content:space-between;gap:14px}
+.lead small{color:var(--mute);font-size:14px;display:block}
+.lead .big{font-size:clamp(44px,12vw,72px)}
+.lead .nm{font-size:20px;font-weight:600;margin-top:4px}
+.kv{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;border-top:1px solid var(--line);padding-top:12px}
+.kv div{font-size:13px;color:var(--mute)}.kv b{display:block;font-size:18px;color:var(--ink)}
+#chartBox{position:relative;height:min(62vw,380px);min-height:260px}
+.chart-h{display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin-bottom:8px;flex-wrap:wrap}
+.chart-h h2{font-size:20px}.chart-h span{font-size:13px;color:var(--mute)}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.chip{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:99px;padding:4px 10px;font-size:13px;background:none;min-height:32px}
+.chip i{width:10px;height:10px;border-radius:50%;display:inline-block}
+</style>
+<div class="wrap hero">
+  <section class="card" id="chartCard">
+    <div class="chart-h"><h2 id="chartTitle">Biểu đồ</h2><span>% thay đổi từ đầu kỳ · chạm mã trong bảng để thêm/bớt</span></div>
+    <div id="chartBox"><canvas id="chart" aria-label="Biểu đồ đường % thay đổi giá"></canvas></div>
+    <div class="chips" id="chips"></div>
+  </section>
+  <section class="card lead" id="leadCard">
+    <div><small id="leadLbl">Tăng mạnh nhất</small>
+      <div class="big up" id="leadPct">—</div>
+      <div class="nm" id="leadName"></div></div>
+    <div class="kv" id="leadKv"></div>
+  </section>
+</div>
+
+<style>
+.list{margin:12px auto 24px}
+.list-h{display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin-bottom:10px}
+.list-h h2{font-size:22px}
+#q{font-size:16px;min-height:44px;border:1px solid var(--line);border-radius:10px;padding:0 12px;background:var(--panel);color:var(--ink);flex:1 1 200px;max-width:320px}
+ol{list-style:none;margin:0;padding:0}
+.row{display:grid;grid-template-columns:2.2em minmax(0,1fr) auto;gap:4px 10px;align-items:center;padding:10px 12px;border-radius:12px;background:var(--panel);border:1px solid var(--line);margin-bottom:6px;width:100%;text-align:start}
+.row[aria-pressed=true]{border-color:var(--ink);box-shadow:inset 4px 0 0 var(--c,var(--ink))}
+.rk{font-family:"Inter Tight";font-weight:700;font-size:18px;color:var(--mute)}
+.tk{font-weight:600}.tk small{display:block;color:var(--mute);font-weight:400;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pc{text-align:end;font-family:"Inter Tight";font-weight:700;font-size:19px}
+.pc small{display:block;font-family:Inter;font-weight:500;font-size:12px;color:var(--mute)}
+.bar{grid-column:2/4;height:4px;border-radius:2px;background:var(--line);overflow:hidden}
+.bar span{display:block;height:100%;background:var(--up)}
+.empty{color:var(--mute);padding:20px 0}
+footer{color:var(--mute);font-size:13px;padding:8px 0 30px}
+</style>
+<div class="wrap list">
+  <div class="list-h"><h2 id="listTitle">Bảng xếp hạng</h2><input id="q" type="search" placeholder="Tìm mã hoặc tên…" aria-label="Tìm mã hoặc tên"></div>
+  <ol id="rows"></ol>
+</div>
+<footer class="wrap" id="foot">Giá đóng cửa đã điều chỉnh chia tách và cổ tức, lấy từ Yahoo Finance qua yfinance. Chỉ để tham khảo, không phải lời khuyên đầu tư.</footer>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<script>
+{
+const PERIODS=[["1m","1 tháng",1],["3m","3 tháng",3],["6m","6 tháng",6]];
+const COLORS=["#e8251a","#1f6feb","#0a8a4a","#d97706","#7c3aed","#0891b2","#db2777","#65a30d","#475569","#b45309"];
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const short=t=>t.replace(/\.(T|VN)$/,"").replace(/^\^/,"");
+const pct=x=>x==null?"—":(x>0?"+":"")+(x*100).toFixed(1)+"%";
+const cls=x=>x==null?"":x>=0?"up":"down";
+let D,state={mk:"us",p:"3m",sel:{},q:""},chart;
+try{const s=JSON.parse(localStorage.getItem("radar")||"{}");if(s.mk)state.mk=s.mk;if(s.p)state.p=s.p}catch(e){}
+const save=()=>{try{localStorage.setItem("radar",JSON.stringify({mk:state.mk,p:state.p}))}catch(e){}};
+
+function seg(el,items,key){
+  el.innerHTML=items.map(([k,l])=>`<button data-k="${esc(k)}" aria-pressed="${state[key]===k}">${esc(l)}</button>`).join("");
+  el.onclick=e=>{const b=e.target.closest("button");if(!b)return;state[key]=b.dataset.k;save();render()};
+}
+function M(){return D.markets[state.mk]}
+function selKey(){return state.mk+"|"+state.p}
+function selected(){
+  const m=M(),k=selKey();
+  if(!state.sel[k])state.sel[k]=m.rankings[state.p].slice(0,5);
+  return state.sel[k];
+}
+function baseIndex(m,months){
+  const last=new Date(m.dates[m.dates.length-1]+"T00:00:00");
+  const t=new Date(last);t.setMonth(t.getMonth()-months);
+  let i=0;for(let j=0;j<m.dates.length;j++){if(new Date(m.dates[j]+"T00:00:00")<=t)i=j;else break}
+  return i;
+}
+function line(m,t,b){
+  const s=m.series[t];if(!s)return null;
+  let i=b;while(i<s.length&&s[i]==null)i++;
+  const base=s[i];if(!base)return null;
+  return m.dates.slice(b).map((d,j)=>{const v=s[b+j];return v==null?null:+((v/base-1)*100).toFixed(2)});
+}
+function drawChart(){
+  const m=M(),per=PERIODS.find(p=>p[0]===state.p),b=baseIndex(m,per[2]),sel=selected();
+  const ds=sel.map((t,i)=>({label:short(t),data:line(m,t,b),borderColor:COLORS[i%10],backgroundColor:COLORS[i%10],borderWidth:2,pointRadius:0,tension:.15,spanGaps:true}));
+  if(m.benchmark&&m.series[m.benchmark.t])ds.push({label:m.benchmark.n,data:line(m,m.benchmark.t,b),borderColor:"#8a949e",borderDash:[5,4],borderWidth:2,pointRadius:0,spanGaps:true});
+  const labels=m.dates.slice(b);
+  const dark=matchMedia("(prefers-color-scheme: dark)").matches&&document.documentElement.dataset.theme!=="light"||document.documentElement.dataset.theme==="dark";
+  const grid=dark?"#2d3338":"#e3e7eb",tick=dark?"#9aa4ad":"#5a6470";
+  $("chips").innerHTML=ds.map(d=>`<span class="chip"><i style="background:${d.borderColor}"></i>${esc(d.label)}</span>`).join("");
+  if(typeof Chart==="undefined"){$("chartBox").textContent="Không tải được thư viện biểu đồ.";return}
+  const cfg={type:"line",data:{labels,datasets:ds},options:{responsive:true,maintainAspectRatio:false,animation:false,interaction:{mode:"index",intersect:false},
+    plugins:{legend:{display:false},tooltip:{itemSort:(a,b)=>b.parsed.y-a.parsed.y,callbacks:{label:c=>` ${c.dataset.label}: ${c.parsed.y>0?"+":""}${c.parsed.y.toFixed(1)}%`}}},
+    scales:{x:{ticks:{color:tick,maxTicksLimit:5,maxRotation:0,callback:function(v){const d=this.getLabelForValue(v);return d.slice(5).replace("-","/")}},grid:{display:false}},
+      y:{ticks:{color:tick,callback:v=>(v>0?"+":"")+v+"%"},grid:{color:ctx=>ctx.tick.value===0?tick:grid}}}}};
+  if(chart){chart.data=cfg.data;chart.options=cfg.options;chart.update()}else chart=new Chart($("chart"),cfg);
+}
+function render(){
+  if(!D.markets[state.mk])state.mk=Object.keys(D.markets)[0];
+  const m=M(),per=PERIODS.find(p=>p[0]===state.p);
+  seg($("mk"),Object.entries(D.markets).map(([k,v])=>[k,v.label]),"mk");
+  seg($("pd"),PERIODS.map(p=>[p[0],p[1]]),"p");
+  $("chartTitle").textContent=`Top ${m.label} · ${per[1]}`;
+  $("listTitle").textContent=`Tăng mạnh nhất ${per[1]} · ${m.universe}`;
+  const rank=m.rankings[state.p],top=m.stocks[rank[0]];
+  if(top){
+    $("leadLbl").textContent=`Tăng mạnh nhất ${per[1]} · ${m.label}`;
+    $("leadPct").textContent=pct(top[state.p]);$("leadPct").className="big "+cls(top[state.p]);
+    $("leadName").textContent=`${short(top.t)} · ${top.n}`;
+    const bm=m.benchmark;
+    $("leadKv").innerHTML=PERIODS.map(([k,l])=>`<div>${esc(l)}<b class="${cls(top[k])}">${pct(top[k])}</b></div>`).join("")+
+      (bm?`<div style="grid-column:1/-1">${esc(bm.n)} cùng kỳ: <b class="${cls(bm[state.p])}" style="display:inline">${pct(bm[state.p])}</b> · giá ${esc(top.p)} ${esc(m.currency)}</div>`:"");
+  }
+  const sel=selected(),q=state.q.trim().toLowerCase(),max=Math.max(...rank.map(t=>m.stocks[t][state.p]||0),0.0001);
+  const items=rank.map((t,i)=>[t,i]).filter(([t])=>!q||t.toLowerCase().includes(q)||m.stocks[t].n.toLowerCase().includes(q));
+  $("rows").innerHTML=items.length?items.map(([t,i])=>{const s=m.stocks[t],v=s[state.p],on=sel.indexOf(t);
+    const others=PERIODS.filter(p=>p[0]!==state.p).map(p=>`${p[0].replace("m","T")} ${pct(s[p[0]])}`).join(" · ");
+    return `<li><button class="row" data-t="${esc(t)}" aria-pressed="${on>=0}" style="${on>=0?"--c:"+COLORS[on%10]:""}">
+      <span class="rk">${i+1}</span><span class="tk">${esc(short(t))}<small>${esc(s.n)}</small></span>
+      <span class="pc ${cls(v)}">${pct(v)}<small>${others}</small></span>
+      <span class="bar"><span style="width:${Math.max(0,(v||0)/max*100).toFixed(1)}%"></span></span></button></li>`}).join(""):`<li class="empty">Không có mã khớp.</li>`;
+  $("upd").textContent=`Dữ liệu đến ${m.asOf} · ${m.count} mã · cập nhật ${new Date(D.generated).toLocaleString("vi-VN",{dateStyle:"short",timeStyle:"short"})}`;
+  $("sample").style.display=D.sample?"block":"none";
+  drawChart();
+}
+$("rows").addEventListener("click",e=>{
+  const b=e.target.closest(".row");if(!b)return;
+  const sel=selected(),t=b.dataset.t,i=sel.indexOf(t);
+  if(i>=0)sel.splice(i,1);else{if(sel.length>=10)sel.shift();sel.push(t)}
+  render();
+});
+$("q").addEventListener("input",e=>{state.q=e.target.value;render()});
+function start(d){D=d;render()}
+if(window.__DATA__)start(window.__DATA__);
+else fetch("data.json?"+Date.now()).then(r=>{if(!r.ok)throw 0;return r.json()}).then(start).catch(()=>{
+  $("upd").textContent="Chưa có data.json";
+  $("rows").innerHTML=`<li class="empty">Chưa có dữ liệu. Vào tab Actions trên GitHub, chọn “Cập nhật dữ liệu cổ phiếu” rồi bấm “Run workflow”, đợi 2–3 phút rồi tải lại trang.</li>`;
+});
+}
+</script>
+</body>
+</html>
