@@ -188,6 +188,30 @@ table.bt th{font-size:12px;color:var(--mute);font-weight:600}
 .wgrid b{display:block;font-size:15px;color:var(--ink)}
 .wact{display:flex;gap:6px;flex-wrap:wrap}
 </style>
+<style>
+#viewToday .card{margin-bottom:12px}
+.mkt{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,160px),1fr));gap:10px}
+.mkt>div{border:1px solid var(--line);border-radius:12px;padding:10px 12px}
+.mkt small{color:var(--mute);font-size:13px;display:block}
+.mkt b{font-family:"Inter Tight";font-size:28px;display:block;line-height:1.15}
+.brd{display:flex;height:8px;border-radius:4px;overflow:hidden;background:var(--line);margin-top:6px}
+.brd i{display:block;background:var(--up)}.brd em{display:block;background:var(--down);margin-left:auto}
+.tag{display:inline-block;font-size:11px;font-weight:600;border-radius:6px;padding:1px 6px;margin:2px 4px 0 0;border:1px solid var(--line);color:var(--mute)}
+.tag.on{background:#0a8a4a;border-color:#0a8a4a;color:#fff}
+</style>
+<div id="viewToday" class="wrap" hidden>
+  <section class="card">
+    <h2 style="font-size:20px">Thị trường chung hôm nay</h2>
+    <div class="mkt" id="tdMk"></div>
+    <p class="hint" id="tdHint"></p>
+  </section>
+  <h2 style="font-size:22px;margin:8px 0" id="tdTitle">Mạnh nhất hôm nay</h2>
+  <ol id="tdUp" style="list-style:none;padding:0;margin:0"></ol>
+  <h2 style="font-size:20px;margin:16px 0 8px">Yếu nhất hôm nay</h2>
+  <ol id="tdDown" style="list-style:none;padding:0;margin:0"></ol>
+  <p class="hint">"Vượt TT" = mã tăng hơn chỉ số/thị trường trong phiên. "KL" = khối lượng phiên so với trung bình 50 phiên. "Mạnh thật" = tăng giá, vượt thị trường, khối lượng ≥ 1,2 lần trung bình và đang trên MA50 & MA200. Chạm một mã để xem biểu đồ.</p>
+</div>
+
 <div id="viewWatch" class="wrap" hidden>
   <section class="card">
     <h2 style="font-size:20px">Thêm cổ phiếu theo dõi</h2>
@@ -311,13 +335,14 @@ function load(k){
 function render(){
   if(state.mk==="all"&&state.mode==="top")state.mk="us";
   if(state.mk!=="all"&&!IDX.markets[state.mk])state.mk=Object.keys(IDX.markets)[0];
-  seg($("mode"),[["watch","Theo dõi"],["score","Điểm mua"],["giam","Mạnh khi giảm"],["vcp","VCP"],["sepa","SEPA"],["top","Tăng mạnh"],["scr","Giai đoạn"],["bt","Kiểm chứng"]],"mode");
-  $("viewTop").hidden=state.mode!=="top";$("viewScr").hidden=["top","bt","watch"].includes(state.mode);$("viewBt").hidden=state.mode!=="bt";$("viewWatch").hidden=state.mode!=="watch";$("mk").style.display=state.mode==="watch"?"none":"";$("pd").style.display=state.mode==="top"?"":"none";
+  seg($("mode"),[["today","Hôm nay"],["watch","Theo dõi"],["score","Điểm mua"],["giam","Mạnh khi giảm"],["vcp","VCP"],["sepa","SEPA"],["top","Tăng mạnh"],["scr","Giai đoạn"],["bt","Kiểm chứng"]],"mode");
+  $("viewTop").hidden=state.mode!=="top";$("viewScr").hidden=["top","bt","watch","today"].includes(state.mode);$("viewToday").hidden=state.mode!=="today";$("viewBt").hidden=state.mode!=="bt";$("viewWatch").hidden=state.mode!=="watch";$("mk").style.display=state.mode==="watch"?"none":"";$("pd").style.display=state.mode==="top"?"":"none";
   $("stgCard").hidden=state.mode!=="scr";$("viewScr").classList.toggle("score",["score","sepa","vcp","giam"].includes(state.mode));$("rsdCard").hidden=state.mode!=="giam";
   seg($("mk"),(state.mode!=="top"?[["all","Tất cả"]]:[]).concat(Object.entries(IDX.markets).map(([k,v])=>[k,v.label])),"mk");
   $("sample").style.display=IDX.sample?"block":"none";
   if(state.mode==="bt")return renderBt();
   if(state.mode==="watch")return renderWatch();
+  if(state.mode==="today")return renderToday();
   if(state.mk==="all"){$("upd").textContent=`Quét ${Object.values(IDX.markets).reduce((a,m)=>a+(m.count||0),0)} mã ở ${Object.keys(IDX.markets).length} thị trường · cập nhật ${new Date(IDX.generated).toLocaleString("vi-VN",{dateStyle:"short",timeStyle:"short"})}`;state.mode==="score"?renderScore():state.mode==="sepa"?renderSepa():state.mode==="vcp"?renderVcp():state.mode==="giam"?renderRsd():renderScr();return}
   if(!D.markets[state.mk]){$("upd").textContent="Đang tải dữ liệu…";const k=state.mk;load(k).then(()=>{if(state.mk===k)render()}).catch(()=>{$("upd").textContent="Không tải được dữ liệu thị trường này"});return}
   const m=M(),per=PERIODS.find(p=>p[0]===state.p);
@@ -516,6 +541,30 @@ function wAdd(t,m,price){
   if(ex){ex.price=p;ex.date=new Date().toISOString().slice(0,10)}else a.unshift({t,m,price:p,date:new Date().toISOString().slice(0,10)});
   wSave(a);return true;
 }
+function renderToday(){
+  if(!Q){loadQ();$("tdUp").innerHTML=`<li class="hint">Đang tải giá…</li>`;$("upd").textContent="Đang tải giá…";return}
+  const P=v=>v==null?"—":(v>0?"+":"")+(v*100).toFixed(2)+"%",all=state.mk==="all";
+  $("upd").textContent=`Giá cập nhật ${new Date(Q.generated||IDX.generated).toLocaleString("vi-VN",{dateStyle:"short",timeStyle:"short"})} (trễ ~15–20 phút)`;
+  const cards=[];
+  for(const [k,v] of Object.entries(IDX.markets)){const T=v.today||{};
+    if(k==="gb"){for(const q of Q.q.filter(x=>x.m==="gb"))cards.push(`<div><small>${esc(q.n)}</small><b class="${cls(q.d)}">${P(q.d)}</b><small>${esc(price(q.p,"USD"))} · ${esc(fmtD(v.asOf))}</small></div>`);continue}
+    const tot=(T.up||0)+(T.down||0)||1;
+    cards.push(`<div><small>${esc(v.label)} · ${esc(T.src||"")}</small><b class="${cls(T.r)}">${P(T.r)}</b><small>Phiên ${esc(fmtD(v.asOf))} · ▲${T.up??0} ▼${T.down??0} · TB mã ${P(T.avg)}</small><div class="brd"><i style="width:${(T.up||0)/tot*100}%"></i><em style="width:${(T.down||0)/tot*100}%"></em></div></div>`)}
+  $("tdMk").innerHTML=cards.join("");
+  $("tdHint").textContent="Mỗi thị trường hiện phiên giao dịch mới nhất của nó. Khi sàn đang mở cửa, số liệu là giá trong phiên. Việt Nam dùng trung bình 50 mã vì không có dữ liệu VN-Index.";
+  const mr=k=>IDX.markets[k]?.today?.r??IDX.markets[k]?.today?.avg??0;
+  let items=Q.q.filter(x=>x.d!=null&&(all?x.m!=="gb":x.m===state.mk));
+  const tags=x=>{const ex=x.d-mr(x.m),strong=x.d>0&&ex>0&&(x.v||0)>=1.2&&x.up;
+    return `${strong?`<span class="tag on">Mạnh thật</span>`:""}<span class="tag${ex>0?" on":""}" style="${ex>0?"background:none;color:var(--up);border-color:var(--up)":""}">${ex>0?"Vượt TT ":"Kém TT "}${P(ex)}</span><span class="tag">KL ${x.v==null?"—":x.v.toFixed(1)+"×"}</span>${x.up?`<span class="tag">Trên MA50 & MA200</span>`:""}`};
+  const row=(x,i)=>`<li><button class="row" data-t="${esc(x.t)}" data-m="${esc(x.m)}">
+    <span class="rk">${i+1}</span><span class="tk">${esc(short(x.t))}${all?`<span class="badge" style="--c:#475569">${esc(IDX.markets[x.m]?.label||x.m)}</span>`:""}<small>${esc(x.n)}</small>
+    <span class="px">${esc(price(x.p,IDX.markets[x.m]?.currency))}</span><small style="white-space:normal">${tags(x)}</small></span>
+    <span class="sc ${cls(x.d)}">${P(x.d)}<small>hôm nay</small></span></button></li>`;
+  const up=[...items].sort((a,b)=>b.d-a.d).slice(0,all?30:20),dn=[...items].sort((a,b)=>a.d-b.d).slice(0,10);
+  $("tdTitle").textContent=`Mạnh nhất hôm nay · ${all?"Mỹ + Nhật + Việt Nam":IDX.markets[state.mk].label}`;
+  $("tdUp").innerHTML=up.length?up.map(row).join(""):`<li class="empty">Chưa có dữ liệu.</li>`;
+  $("tdDown").innerHTML=dn.map(row).join("");
+}
 function renderWatch(){
   if(!Q){loadQ();$("wList").innerHTML=`<p class="hint">Đang tải giá…</p>`;$("upd").textContent="Đang tải giá…";return}
   $("upd").textContent=`Giá cập nhật ${new Date(Q.generated||IDX.generated).toLocaleString("vi-VN",{dateStyle:"short",timeStyle:"short"})}`;
@@ -546,6 +595,10 @@ $("wForm").addEventListener("submit",e=>{e.preventDefault();
   if(!wSel){$("wMsg").textContent="Chưa tìm thấy mã. Hãy gõ rồi chọn trong danh sách gợi ý.";return}
   const p=parseNum($("wP").value,IDX.markets[wSel.m]?.currency);
   wAdd(wSel.t,wSel.m,p);$("wMsg").textContent=`Đã thêm ${short(wSel.t)}.`;$("wQ").value="";$("wP").value="";wSel=null;render()});
+["tdUp","tdDown"].forEach(id=>$(id).addEventListener("click",e=>{const b=e.target.closest(".row");if(!b)return;
+  const t=b.dataset.t,m=b.dataset.m;state.mode="score";state.mk=m;state.pick["score-"+m]={t,m};save();render();
+  load(m).then(mm=>{if(!mm.stocks[t]){$("detail").hidden=false;$("detail").innerHTML=`<div class="chart-h"><h2>${esc(short(t))}</h2></div><p class="hint">Mã này chưa có biểu đồ chi tiết (chỉ lưu biểu đồ cho các mã nổi bật). Bạn vẫn có thể thêm vào tab Theo dõi.</p>`}
+    setTimeout(()=>$("detail").scrollIntoView({behavior:"smooth"}),300)})}));
 $("wList").addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;const a=wLoad();
   if(b.dataset.del!=null){a.splice(+b.dataset.del,1);wSave(a);render()}
   else if(b.dataset.edit!=null){const w=a[+b.dataset.edit],card=b.closest(".wcard");

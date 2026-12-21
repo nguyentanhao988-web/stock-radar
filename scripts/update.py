@@ -11,6 +11,7 @@ from datetime import datetime, timezone
 from io import StringIO
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -335,6 +336,10 @@ def build_market(key, cfg, fetch=download_ohlcv):
         for p, m in PERIODS.items():
             res = period_return(s, m)
             row[p] = r(res[0]) if res else None
+        vv = ohlcv["Volume"][t].reindex(s.index) if t in ohlcv["Volume"] else None
+        if vv is not None and len(vv.dropna()) > 20:
+            base = vv.iloc[-51:-1].mean()
+            row["v"] = round(float(vv.iloc[-1] / base), 2) if base and base > 0 and not pd.isna(vv.iloc[-1]) else None
         sr = sepa_raw(s)
         if sr:
             sepa_raws[t] = sr
@@ -444,8 +449,15 @@ def build_market(key, cfg, fetch=download_ohlcv):
         "updated": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "stocks": {t: stats[t] for t in (keep | staged_light | top_scored | {x["t"] for x in sepa_all} | set(rsd_keep)) if t in stats},
         "rsd": rsd_info,
+        "today": {
+            "r": None if mline is None else round(float(mline.pct_change().iloc[-1]), 4),
+            "src": None if mline is None else (bench_name if bench_t and bench_t in closes and closes[bench_t].notna().sum() > 120 else "Trung bình các mã"),
+            "up": sum(1 for x in stats.values() if (x.get("d") or 0) > 0.001),
+            "down": sum(1 for x in stats.values() if (x.get("d") or 0) < -0.001),
+            "avg": round(float(np.nanmean([x["d"] for x in stats.values() if x.get("d") is not None])), 4) if stats else None,
+        },
         "quotes": [{"t": t, "n": x["n"], "p": x["p"], "d": x.get("d"), "1m": x.get("1m"), "3m": x.get("3m"),
-                    "rs": x.get("rs"), "sc": x.get("sc"), "s": x.get("s"),
+                    "rs": x.get("rs"), "sc": x.get("sc"), "s": x.get("s"), "v": x.get("v"),
                     "up": x["f"][0] if x.get("f") else None,
                     "g": x["rsd"]["sc"] if x.get("rsd") else None, "dc": x["rsd"]["dc"] if x.get("rsd") else None}
                    for t, x in stats.items()],
@@ -502,7 +514,7 @@ def main(fetch=download_ohlcv, out_dir=DATA_DIR, only=None):
         if not f.exists():
             continue
         m = json.loads(f.read_text(encoding="utf-8"))
-        index["markets"][key] = {k: m.get(k) for k in ("label", "universe", "currency", "asOf", "updated", "count", "stages", "sepa", "vcp", "rsd")}
+        index["markets"][key] = {k: m.get(k) for k in ("label", "universe", "currency", "asOf", "updated", "count", "stages", "sepa", "vcp", "rsd", "today")}
         for t, x in m["stocks"].items():
             if x.get("s") or x.get("sc") is not None:
                 items.append({"t": t, "n": x["n"], "m": key, "p": x["p"], "d": x.get("d"), "s": x.get("s"),
