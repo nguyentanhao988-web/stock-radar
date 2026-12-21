@@ -71,7 +71,8 @@ header h1 b{color:var(--acc)}
   <section class="card lead" id="leadCard">
     <div><small id="leadLbl">Tăng mạnh nhất</small>
       <div class="big up" id="leadPct">—</div>
-      <div class="nm" id="leadName"></div></div>
+      <div class="nm" id="leadName"></div>
+      <div id="leadPx" style="margin-top:6px;font-size:17px"></div></div>
     <div class="kv" id="leadKv"></div>
   </section>
 </div>
@@ -87,7 +88,8 @@ ol{list-style:none;margin:0;padding:0}
 .rk{font-family:"Inter Tight";font-weight:700;font-size:18px;color:var(--mute)}
 .tk{font-weight:600}.tk small{display:block;color:var(--mute);font-weight:400;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .pc{text-align:end;font-family:"Inter Tight";font-weight:700;font-size:19px}
-.pc small{display:block;font-family:Inter;font-weight:500;font-size:12px;color:var(--mute)}
+.pc small{display:block;font-family:Inter;font-weight:500;font-size:12px;color:var(--mute);max-width:8em;margin-inline-start:auto}
+.px{display:block;white-space:nowrap;font-size:14px;font-weight:600;margin-top:2px;font-variant-numeric:tabular-nums}.px em{font-style:normal;font-weight:500}
 .bar{grid-column:2/4;height:4px;border-radius:2px;background:var(--line);overflow:hidden}
 .bar span{display:block;height:100%;background:var(--up)}
 .empty{color:var(--mute);padding:20px 0}
@@ -97,7 +99,7 @@ footer{color:var(--mute);font-size:13px;padding:8px 0 30px}
   <div class="list-h"><h2 id="listTitle">Bảng xếp hạng</h2><input id="q" type="search" placeholder="Tìm mã hoặc tên…" aria-label="Tìm mã hoặc tên"></div>
   <ol id="rows"></ol>
 </div>
-<footer class="wrap" id="foot">Giá đóng cửa đã điều chỉnh chia tách và cổ tức, lấy từ Yahoo Finance qua yfinance. Chỉ để tham khảo, không phải lời khuyên đầu tư.</footer>
+<footer class="wrap" id="foot">Giá lấy từ Yahoo Finance qua yfinance, cập nhật khoảng 30 phút một lần trong giờ giao dịch (Yahoo trễ ~15–20 phút; lịch của GitHub đôi khi chậm thêm). % tăng tính trên giá đã điều chỉnh chia tách và cổ tức. Trang tự tải lại dữ liệu mỗi 5 phút. Chỉ để tham khảo, không phải lời khuyên đầu tư.</footer>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
 <script>
@@ -108,6 +110,7 @@ const $=id=>document.getElementById(id);
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const short=t=>t.replace(/\.(T|VN)$/,"").replace(/^\^/,"");
 const pct=x=>x==null?"—":(x>0?"+":"")+(x*100).toFixed(1)+"%";
+const price=(p,c)=>p==null?"—":Number(p).toLocaleString("vi-VN",{maximumFractionDigits:c==="USD"?2:c==="JPY"?1:0})+({USD:" $",JPY:" ¥",VND:" ₫"}[c]||"");
 const cls=x=>x==null?"":x>=0?"up":"down";
 let D,state={mk:"us",p:"3m",sel:{},q:""},chart;
 try{const s=JSON.parse(localStorage.getItem("radar")||"{}");if(s.mk)state.mk=s.mk;if(s.p)state.p=s.p}catch(e){}
@@ -163,19 +166,20 @@ function render(){
     $("leadLbl").textContent=`Tăng mạnh nhất ${per[1]} · ${m.label}`;
     $("leadPct").textContent=pct(top[state.p]);$("leadPct").className="big "+cls(top[state.p]);
     $("leadName").textContent=`${short(top.t)} · ${top.n}`;
+    $("leadPx").innerHTML=`Giá: <b>${esc(price(top.p,m.currency))}</b> <span class="${cls(top.d)}">${top.d==null?"":esc(pct(top.d))+" hôm nay"}</span>`;
     const bm=m.benchmark;
     $("leadKv").innerHTML=PERIODS.map(([k,l])=>`<div>${esc(l)}<b class="${cls(top[k])}">${pct(top[k])}</b></div>`).join("")+
-      (bm?`<div style="grid-column:1/-1">${esc(bm.n)} cùng kỳ: <b class="${cls(bm[state.p])}" style="display:inline">${pct(bm[state.p])}</b> · giá ${esc(top.p)} ${esc(m.currency)}</div>`:"");
+      (bm?`<div style="grid-column:1/-1">${esc(bm.n)} cùng kỳ: <b class="${cls(bm[state.p])}" style="display:inline">${pct(bm[state.p])}</b> </div>`:"");
   }
   const sel=selected(),q=state.q.trim().toLowerCase(),max=Math.max(...rank.map(t=>m.stocks[t][state.p]||0),0.0001);
   const items=rank.map((t,i)=>[t,i]).filter(([t])=>!q||t.toLowerCase().includes(q)||m.stocks[t].n.toLowerCase().includes(q));
   $("rows").innerHTML=items.length?items.map(([t,i])=>{const s=m.stocks[t],v=s[state.p],on=sel.indexOf(t);
-    const others=PERIODS.filter(p=>p[0]!==state.p).map(p=>`${p[0].replace("m","T")} ${pct(s[p[0]])}`).join(" · ");
+    const others=PERIODS.filter(p=>p[0]!==state.p).map(p=>`${p[0].replace("m","T")} ${pct(s[p[0]])}`).join("<br>");
     return `<li><button class="row" data-t="${esc(t)}" aria-pressed="${on>=0}" style="${on>=0?"--c:"+COLORS[on%10]:""}">
-      <span class="rk">${i+1}</span><span class="tk">${esc(short(t))}<small>${esc(s.n)}</small></span>
+      <span class="rk">${i+1}</span><span class="tk">${esc(short(t))}<small>${esc(s.n)}</small><span class="px">${esc(price(s.p,m.currency))} <em class="${cls(s.d)}">${s.d==null?"":pct(s.d)+" hôm nay"}</em></span></span>
       <span class="pc ${cls(v)}">${pct(v)}<small>${others}</small></span>
       <span class="bar"><span style="width:${Math.max(0,(v||0)/max*100).toFixed(1)}%"></span></span></button></li>`}).join(""):`<li class="empty">Không có mã khớp.</li>`;
-  $("upd").textContent=`Dữ liệu đến ${m.asOf} · ${m.count} mã · cập nhật ${new Date(D.generated).toLocaleString("vi-VN",{dateStyle:"short",timeStyle:"short"})}`;
+  $("upd").textContent=`Giá lúc ${new Date(m.updated||D.generated).toLocaleString("vi-VN",{dateStyle:"short",timeStyle:"short"})} (trễ ~15–20 phút) · ${m.count} mã`;
   $("sample").style.display=D.sample?"block":"none";
   drawChart();
 }
@@ -187,6 +191,9 @@ $("rows").addEventListener("click",e=>{
 });
 $("q").addEventListener("input",e=>{state.q=e.target.value;render()});
 function start(d){D=d;render()}
+function reload(){fetch("data.json?"+Date.now()).then(r=>r.ok?r.json():null).then(d=>{if(d&&d.generated!==D.generated){D=d;render()}}).catch(()=>{})}
+setInterval(()=>{if(D&&!window.__DATA__&&document.visibilityState==="visible")reload()},300000);
+document.addEventListener("visibilitychange",()=>{if(D&&!window.__DATA__&&document.visibilityState==="visible")reload()});
 if(window.__DATA__)start(window.__DATA__);
 else fetch("data.json?"+Date.now()).then(r=>{if(!r.ok)throw 0;return r.json()}).then(start).catch(()=>{
   $("upd").textContent="Chưa có data.json";

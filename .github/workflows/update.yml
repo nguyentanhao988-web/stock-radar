@@ -2,9 +2,16 @@ name: Cập nhật dữ liệu cổ phiếu
 
 on:
   schedule:
-    # 22:40 UTC thứ Hai–Sáu = 7:40 sáng giờ Nhật, sau khi sàn Mỹ đóng cửa
+    # Mỗi 30 phút trong giờ giao dịch (giờ UTC): Nhật + Việt Nam, rồi Mỹ
+    - cron: "*/30 0-8 * * 1-5"
+    - cron: "*/30 13-21 * * 1-5"
+    # 22:40 UTC = 7:40 sáng giờ Nhật: chốt giá đóng cửa cả 3 thị trường
     - cron: "40 22 * * 1-5"
   workflow_dispatch:   # cho phép bấm "Run workflow" để chạy ngay
+
+concurrency:
+  group: update-data
+  cancel-in-progress: false
 
 permissions:
   contents: write
@@ -20,11 +27,17 @@ jobs:
       - name: Cài thư viện
         run: pip install yfinance pandas lxml requests
       - name: Tải giá và xếp hạng
-        run: python scripts/update.py
+        run: |
+          if [ "${{ github.event.schedule }}" = "40 22 * * 1-5" ] || [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            python scripts/update.py
+          else
+            python scripts/update.py --auto
+          fi
       - name: Lưu data.json
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898692+github-actions[bot]@users.noreply.github.com"
           git add data.json
           git diff --staged --quiet || git commit -m "Cập nhật dữ liệu $(date -u +%Y-%m-%d)"
+          git pull --rebase -q || true
           git push

@@ -121,7 +121,8 @@ def build_market(key, cfg, fetch=download_closes):
         s = closes[t].dropna()
         if s.empty or (latest - s.index[-1]).days > 7:   # bỏ mã ngừng giao dịch
             continue
-        row = {"t": t, "n": names[t], "p": r(s.iloc[-1], 2)}
+        row = {"t": t, "n": names[t], "p": r(s.iloc[-1], 2),
+               "d": r(s.iloc[-1] / s.iloc[-2] - 1) if len(s) > 1 and s.iloc[-2] else None}
         for p, m in PERIODS.items():
             res = period_return(s, m)
             row[p] = r(res[0]) if res else None
@@ -146,13 +147,28 @@ def build_market(key, cfg, fetch=download_closes):
     return {
         "label": cfg["label"], "universe": cfg["universe"], "currency": cfg["currency"],
         "asOf": latest.strftime("%Y-%m-%d"), "count": len(stats),
+        "updated": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "stocks": {t: stats[t] for t in keep if t in stats},
         "rankings": rankings, "benchmark": bench,
         "dates": dates, "series": series,
     }
 
 
-def main(fetch=download_closes, out=ROOT / "data.json"):
+# Giờ mở cửa xấp xỉ theo UTC (dư một chút cho giờ mùa hè/đông và giá đóng cửa)
+OPEN_HOURS_UTC = {"jp": range(0, 7), "vn": range(2, 9), "us": range(13, 22)}
+
+
+def markets_to_update(argv):
+    """--auto: chỉ cập nhật thị trường đang trong giờ giao dịch; mặc định: tất cả."""
+    if "--auto" not in argv:
+        return list(MARKETS)
+    now = datetime.now(timezone.utc)
+    if now.weekday() >= 5:
+        return []
+    return [k for k, hrs in OPEN_HOURS_UTC.items() if now.hour in hrs]
+
+
+def main(fetch=download_closes, out=ROOT / "data.json", only=None):
     data = {"generated": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "markets": {}}
     old = {}
     if out.exists():
@@ -160,7 +176,15 @@ def main(fetch=download_closes, out=ROOT / "data.json"):
             old = json.loads(out.read_text(encoding="utf-8")).get("markets", {})
         except Exception:  # noqa: BLE001
             pass
+    only = list(MARKETS) if only is None else only
+    if not only:
+        print("Không có thị trường nào đang mở cửa, bỏ qua.")
+        return
     for key, cfg in MARKETS.items():
+        if key not in only:
+            if key in old:
+                data["markets"][key] = old[key]
+            continue
         try:
             data["markets"][key] = build_market(key, cfg, fetch)
             print(f"{key}: {data['markets'][key]['count']} mã, ngày {data['markets'][key]['asOf']}")
@@ -174,4 +198,4 @@ def main(fetch=download_closes, out=ROOT / "data.json"):
 
 
 if __name__ == "__main__":
-    main()
+    main(only=markets_to_update(sys.argv))
