@@ -37,8 +37,36 @@ header h1 b{color:var(--acc)}
 </style>
 <header><div class="wrap">
   <h1>Radar cổ phiếu <b>tăng mạnh</b></h1>
-  <div id="upd">Đang tải dữ liệu…</div>
+  <div style="display:flex;flex-direction:column;align-items:flex-end;gap:6px"><button id="updBtn" type="button">⟳ Cập nhật dữ liệu</button><div id="upd">Đang tải dữ liệu…</div></div>
 </div></header>
+<style>
+#updBtn{min-height:40px;border:0;border-radius:10px;background:#e8251a;color:#fff;font-weight:700;font-size:15px;padding:0 14px}
+#updBtn:disabled{opacity:.7}
+#updPanel{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px;margin:12px 0}
+#updPanel ol{list-style:decimal;padding-left:22px;margin:6px 0}#updPanel li{margin-bottom:4px;font-size:15px}
+#updPanel input{width:100%;font-size:16px;min-height:44px;border:1px solid var(--line);border-radius:10px;padding:0 10px;background:var(--panel);color:var(--ink);margin:6px 0}
+#updPanel a{color:#1f6feb}
+#updStatus{font-weight:600;margin:6px 0 0}
+</style>
+<div class="wrap"><div id="updPanel" hidden>
+  <div id="updStatus"></div>
+  <div id="updSetup">
+    <p style="margin:0 0 6px"><b>Cách nhanh, không cần cài đặt:</b> <a id="ghLink" href="https://github.com/nguyentanhao988-web/stock-radar/actions/workflows/update.yml" target="_blank" rel="noopener">mở GitHub</a>, bấm <b>Run workflow</b> rồi bấm nút xanh <b>Run workflow</b>. Đợi ~3 phút, trang tự lấy dữ liệu mới.</p>
+    <p style="margin:12px 0 4px"><b>Muốn chỉ bấm 1 lần ngay tại đây?</b> Cài một lần như sau:</p>
+    <ol>
+      <li>Mở <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">trang tạo mã truy cập của GitHub</a> (đăng nhập nếu được hỏi).</li>
+      <li><b>Token name</b>: gõ <code>cap-nhat-co-phieu</code>. <b>Expiration</b>: chọn thời hạn bạn muốn (ví dụ 1 năm).</li>
+      <li><b>Repository access</b>: chọn <b>Only select repositories</b> → chọn <b>stock-radar</b>.</li>
+      <li><b>Permissions</b> → <b>Repository permissions</b> → <b>Actions</b>: chọn <b>Read and write</b>.</li>
+      <li>Bấm <b>Generate token</b> ở cuối trang, rồi bấm biểu tượng sao chép cạnh mã (bắt đầu bằng <code>github_pat_</code>).</li>
+      <li>Quay lại đây, dán mã vào ô dưới và bấm <b>Lưu</b>.</li>
+    </ol>
+    <input id="tokIn" type="password" placeholder="Dán mã github_pat_… vào đây" autocomplete="off">
+    <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" id="tokSave" type="button">Lưu</button><button class="btn2" id="updClose" type="button">Đóng</button></div>
+    <p class="hint">Mã chỉ lưu trên điện thoại này, không gửi đi đâu ngoài GitHub, và chỉ có quyền chạy cập nhật cho repo stock-radar.</p>
+  </div>
+  <p class="hint" id="tokRow" hidden>Đã lưu mã truy cập trên máy này. <button class="btn2" id="tokDel" type="button">Xóa mã</button></p>
+</div></div>
 <div class="wrap">
   <div class="ctl">
     <div class="seg" id="mode" role="group" aria-label="Chế độ" style="flex-basis:100%"></div>
@@ -742,6 +770,41 @@ $("dayRows").addEventListener("click",e=>{const b=e.target.closest(".row");if(!b
 $("stg").addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;state.stage=b.dataset.k;save();render()});
 $("q").addEventListener("input",e=>{state.q=e.target.value;render()});
 
+// ---- Nút cập nhật dữ liệu ----
+const REPO="nguyentanhao988-web/stock-radar",TKEY="radar_gh_token";
+const tokGet=()=>{try{return localStorage.getItem(TKEY)||""}catch(e){return ""}};
+let updTimer=null;
+function updShow(msg,setup){$("updPanel").hidden=false;$("updStatus").textContent=msg||"";$("updSetup").hidden=!setup;$("tokRow").hidden=!tokGet()}
+async function gh(path,opt){const r=await fetch("https://api.github.com/repos/"+REPO+path,{...opt,headers:{"Authorization":"Bearer "+tokGet(),"Accept":"application/vnd.github+json","X-GitHub-Api-Version":"2022-11-28",...(opt&&opt.headers||{})}});return r}
+async function runUpdate(){
+  if(!tokGet()){updShow("",true);return}
+  const btn=$("updBtn");btn.disabled=true;btn.textContent="Đang gửi…";
+  try{
+    const start=Date.now();
+    const r=await gh("/actions/workflows/update.yml/dispatches",{method:"POST",body:JSON.stringify({ref:"main"})});
+    if(r.status===401||r.status===403||r.status===404){updShow("Mã truy cập không dùng được (hết hạn hoặc thiếu quyền Actions: Read and write). Hãy tạo mã mới theo hướng dẫn.",true);btn.disabled=false;btn.textContent="⟳ Cập nhật dữ liệu";return}
+    if(!r.ok)throw new Error("HTTP "+r.status);
+    updShow("Đã gửi yêu cầu. GitHub đang tải giá và tính toán, thường mất 2–4 phút…",false);
+    let n=0;clearInterval(updTimer);
+    updTimer=setInterval(async()=>{n++;
+      const sec=Math.round((Date.now()-start)/1000);btn.textContent=`Đang cập nhật… ${Math.floor(sec/60)}:${String(sec%60).padStart(2,"0")}`;
+      if(n%3)return;
+      try{const q=await gh("/actions/workflows/update.yml/runs?event=workflow_dispatch&per_page=1");const j=await q.json();const run=j.workflow_runs&&j.workflow_runs[0];
+        if(run&&new Date(run.created_at).getTime()>=start-60000&&run.status==="completed"){
+          clearInterval(updTimer);
+          if(run.conclusion==="success"){updShow("Xong! Đang tải dữ liệu mới… (trang web có thể cần thêm ~1 phút để nhận bản mới)",false);
+            let k=0;const w=setInterval(()=>{k++;reload();if(k>=12)clearInterval(w)},10000);setTimeout(()=>{btn.disabled=false;btn.textContent="⟳ Cập nhật dữ liệu";$("updPanel").hidden=true},60000)}
+          else{updShow("Lần cập nhật bị lỗi trên GitHub. Thử lại sau vài phút, hoặc mở GitHub để xem chi tiết.",false);btn.disabled=false;btn.textContent="⟳ Cập nhật dữ liệu"}}
+      }catch(e){}
+      if(sec>900){clearInterval(updTimer);updShow("Lâu hơn bình thường. Hãy tải lại trang sau ít phút.",false);btn.disabled=false;btn.textContent="⟳ Cập nhật dữ liệu"}
+    },2000);
+  }catch(e){updShow("Không gửi được yêu cầu (mạng?). Bạn có thể mở GitHub để bấm Run workflow.",true);btn.disabled=false;btn.textContent="⟳ Cập nhật dữ liệu"}
+}
+$("updBtn").addEventListener("click",runUpdate);
+$("tokSave").addEventListener("click",()=>{const v=$("tokIn").value.trim();if(!/^(github_pat_|ghp_)/.test(v)){$("updStatus").textContent="Mã phải bắt đầu bằng github_pat_ (hoặc ghp_).";return}
+  try{localStorage.setItem(TKEY,v)}catch(e){}$("tokIn").value="";runUpdate()});
+$("tokDel").addEventListener("click",()=>{try{localStorage.removeItem(TKEY)}catch(e){}updShow("Đã xóa mã truy cập khỏi máy này.",true)});
+$("updClose").addEventListener("click",()=>{$("updPanel").hidden=true});
 function boot(idx,g){IDX=idx;G=g;render()}
 function reload(){
   fetch("data/index.json?"+Date.now()).then(r=>r.ok?r.json():null).then(idx=>{
