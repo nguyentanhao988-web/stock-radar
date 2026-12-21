@@ -20,6 +20,7 @@ from numpy.lib.stride_tricks import sliding_window_view
 warnings.filterwarnings("ignore", category=RuntimeWarning)
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import update  # noqa: E402
+import vcp  # noqa: E402
 
 HORIZONS = [10, 20, 60]
 BUCKETS = [(0, 45, "Dưới 45"), (45, 60, "45–59"), (60, 75, "60–74"), (75, 90, "75–89"), (90, 101, "90+")]
@@ -163,12 +164,12 @@ def summarize(fwd, excess):
             "ex": round(float(np.nanmean(e)), 4), "beat": round(float((e > 0).mean()), 4)}
 
 
-def market_samples(c, score, stage, sepa):
+def market_samples(c, score, stage, sepa, hlv=None):
     """Các mẫu (mỗi 5 phiên) gồm điểm, giai đoạn, lợi nhuận tương lai và vượt trội so với trung bình thị trường."""
     T = len(c)
     first = int(np.argmax(score.notna().sum(axis=1).to_numpy() > 0))
     rows = np.arange(first, T, STEP)
-    out = {"score": [], "stage": [], "sepa": []}
+    out = {"score": [], "stage": [], "sepa": [], "vcp": []}
     for hzn in HORIZONS:
         out[f"f{hzn}"], out[f"e{hzn}"] = [], []
     fwd = {hzn: (c.shift(-hzn) / c - 1).to_numpy() for hzn in HORIZONS}
@@ -179,6 +180,19 @@ def market_samples(c, score, stage, sepa):
         out["score"].append(S[i][ok])
         out["stage"].append(G[i][ok])
         out["sepa"].append(SP[i][ok].astype(bool))
+        vs = np.full(int(ok.sum()), "", dtype=object)
+        if hlv is not None:   # VCP chỉ xét mã đạt SEPA 8/8 tại ngày đó
+            H_, L_, V_ = hlv
+            Cn = c.to_numpy()
+            for k, j in enumerate(np.where(ok)[0]):
+                if SP[i][j]:
+                    a0 = max(0, i - 160)
+                    hh, ll, cc, vv = H_[a0:i + 1, j], L_[a0:i + 1, j], Cn[a0:i + 1, j], V_[a0:i + 1, j]
+                    m_ = ~(np.isnan(hh) | np.isnan(ll) | np.isnan(cc) | np.isnan(vv))
+                    res = vcp.detect(hh[m_], ll[m_], cc[m_], vv[m_])
+                    if res:
+                        vs[k] = res["st"]
+        out["vcp"].append(vs)
         for hzn in HORIZONS:
             out[f"f{hzn}"].append(fwd[hzn][i][ok])
             out[f"e{hzn}"].append(fwd[hzn][i][ok] - mkt[hzn][i])
@@ -199,7 +213,11 @@ def tables(s):
     base = {str(hz): summarize(s[f"f{hz}"], s[f"e{hz}"]) for hz in HORIZONS}
     m = s["sepa"].astype(bool)
     sepa = {str(hz): summarize(s[f"f{hz}"][m], s[f"e{hz}"][m]) for hz in HORIZONS}
-    return {"buckets": buckets, "stages": stages, "all": base, "sepa": sepa}
+    vcps = {}
+    for k in ("buy", "near", "forming"):
+        mk = s["vcp"] == k
+        vcps[k] = {str(hz): summarize(s[f"f{hz}"][mk], s[f"e{hz}"][mk]) for hz in HORIZONS}
+    return {"buckets": buckets, "stages": stages, "all": base, "sepa": sepa, "vcp": vcps}
 
 
 def equity(c, score):
@@ -251,7 +269,7 @@ def main(fetch=None, out=update.DATA_DIR / "backtest.json"):
                 sepa = pd.concat([p_[2] for p_ in parts], axis=1).reindex(c.index).fillna(False)
             else:
                 score, stage, sepa = compute(o, h, l, c, v, small=len(cols) < 10)
-            s, span = market_samples(c, score, stage, sepa)
+            s, span = market_samples(c, score, stage, sepa, (h.to_numpy(), l.to_numpy(), v.to_numpy()))
             entry = {"label": cfg["label"], "span": span, "assets": len(cols), "samples": int(len(s["score"])), **tables(s)}
             if len(cols) >= TOP_N * 2:
                 entry["equity"] = equity(c, score)

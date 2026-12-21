@@ -177,7 +177,7 @@ table.bt th{font-size:12px;color:var(--mute);font-weight:600}
     <div class="scroll"><table class="bt" id="btTable"></table></div>
   </section>
   <section class="card">
-    <h2 style="font-size:20px">Theo SEPA và giai đoạn setup</h2>
+    <h2 style="font-size:20px">Theo VCP, SEPA và giai đoạn setup</h2>
     <div class="scroll"><table class="bt" id="btStages"></table></div>
   </section>
   <section class="card" id="eqCard">
@@ -270,13 +270,13 @@ function load(k){
 function render(){
   if(state.mk==="all"&&state.mode==="top")state.mk="us";
   if(state.mk!=="all"&&!IDX.markets[state.mk])state.mk=Object.keys(IDX.markets)[0];
-  seg($("mode"),[["score","Điểm mua"],["sepa","SEPA"],["top","Tăng mạnh"],["scr","Giai đoạn"],["bt","Kiểm chứng"]],"mode");
+  seg($("mode"),[["score","Điểm mua"],["vcp","VCP"],["sepa","SEPA"],["top","Tăng mạnh"],["scr","Giai đoạn"],["bt","Kiểm chứng"]],"mode");
   $("viewTop").hidden=state.mode!=="top";$("viewScr").hidden=state.mode==="top"||state.mode==="bt";$("viewBt").hidden=state.mode!=="bt";$("pd").style.display=state.mode==="top"?"":"none";
-  $("stgCard").hidden=state.mode!=="scr";$("viewScr").classList.toggle("score",state.mode==="score"||state.mode==="sepa");
+  $("stgCard").hidden=state.mode!=="scr";$("viewScr").classList.toggle("score",["score","sepa","vcp"].includes(state.mode));
   seg($("mk"),(state.mode!=="top"?[["all","Tất cả"]]:[]).concat(Object.entries(IDX.markets).map(([k,v])=>[k,v.label])),"mk");
   $("sample").style.display=IDX.sample?"block":"none";
   if(state.mode==="bt")return renderBt();
-  if(state.mk==="all"){$("upd").textContent=`Quét ${Object.values(IDX.markets).reduce((a,m)=>a+(m.count||0),0)} mã ở ${Object.keys(IDX.markets).length} thị trường · cập nhật ${new Date(IDX.generated).toLocaleString("vi-VN",{dateStyle:"short",timeStyle:"short"})}`;state.mode==="score"?renderScore():state.mode==="sepa"?renderSepa():renderScr();return}
+  if(state.mk==="all"){$("upd").textContent=`Quét ${Object.values(IDX.markets).reduce((a,m)=>a+(m.count||0),0)} mã ở ${Object.keys(IDX.markets).length} thị trường · cập nhật ${new Date(IDX.generated).toLocaleString("vi-VN",{dateStyle:"short",timeStyle:"short"})}`;state.mode==="score"?renderScore():state.mode==="sepa"?renderSepa():state.mode==="vcp"?renderVcp():renderScr();return}
   if(!D.markets[state.mk]){$("upd").textContent="Đang tải dữ liệu…";const k=state.mk;load(k).then(()=>{if(state.mk===k)render()}).catch(()=>{$("upd").textContent="Không tải được dữ liệu thị trường này"});return}
   const m=M(),per=PERIODS.find(p=>p[0]===state.p);
   seg($("pd"),PERIODS.map(p=>[p[0],p[1]]),"p");
@@ -301,7 +301,7 @@ function render(){
       <span class="pc ${cls(v)}">${pct(v)}<small>${others}</small></span>
       <span class="bar"><span style="width:${Math.max(0,(v||0)/max*100).toFixed(1)}%"></span></span></button></li>`}).join(""):`<li class="empty">Không có mã khớp.</li>`;
   $("upd").textContent=`Giá lúc ${new Date(m.updated||IDX.generated).toLocaleString("vi-VN",{dateStyle:"short",timeStyle:"short"})} (trễ ~15–20 phút) · ${m.count} mã`;
-  if(state.mode==="top")drawChart();else if(state.mode==="score")renderScore();else if(state.mode==="sepa")renderSepa();else renderScr();
+  if(state.mode==="top")drawChart();else if(state.mode==="score")renderScore();else if(state.mode==="sepa")renderSepa();else if(state.mode==="vcp")renderVcp();else renderScr();
 }
 function renderScr(){
   const all=state.mk==="all",m=all?null:M();
@@ -347,7 +347,7 @@ function renderBt(){
   const row=(l,x)=>`<tr><td>${esc(l)}</td><td>${(x.n||0).toLocaleString("vi-VN")}</td><td>${P(x.win)}</td><td class="${cls(x.avg)}">${PS(x.avg)}</td><td>${PS(x.med)}</td><td class="down">${PS(x.p10)}</td><td class="${cls(x.ex)}">${PS(x.ex)}</td></tr>`;
   $("btTable").innerHTML=head+bk.map(b=>row(b.label,b)).join("")+row("Mọi mã",base);
   const SN={none:"Không có giai đoạn"};STG.forEach(x=>SN[x[0]]=x[1]);
-  $("btStages").innerHTML=head.replace("Nhóm","Giai đoạn")+(E.sepa?row("SEPA đạt 8/8",E.sepa[h]):"")+E.stages.map(x=>row(SN[x.key]||x.key,x[h])).join("");
+  $("btStages").innerHTML=head.replace("Nhóm","Giai đoạn")+(E.vcp?["buy","near","forming"].map(k=>row("VCP: "+VST[k][0].replace(" VCP",""),E.vcp[k][h])).join(""):"")+(E.sepa?row("SEPA đạt 8/8",E.sepa[h]):"")+E.stages.map(x=>row(SN[x.key]||x.key,x[h])).join("");
   const eq=E.equity;$("eqCard").hidden=!eq;
   if(eq&&typeof Chart!=="undefined"){
     const dark=document.documentElement.dataset.theme==="dark"||(document.documentElement.dataset.theme!=="light"&&matchMedia("(prefers-color-scheme: dark)").matches);
@@ -359,9 +359,44 @@ function renderBt(){
     $("eqKpi").innerHTML=[["Lãi kép/năm (10 mã)",PS(eq.cagrTop)],["Lãi kép/năm (thị trường)",PS(eq.cagrMkt)],["Sụt giảm sâu nhất (10 mã)",PS(eq.ddTop)],["Sụt giảm sâu nhất (thị trường)",PS(eq.ddMkt)]].map(([l,v])=>`<div>${esc(l)}<b>${esc(v)}</b></div>`).join("");
   }
 }
-function pickKey(){return state.mode==="score"||state.mode==="sepa"?state.mode+"-"+state.mk:(state.mk==="all"?"all":state.mk)}
+function pickKey(){return ["score","sepa","vcp"].includes(state.mode)?state.mode+"-"+state.mk:(state.mk==="all"?"all":state.mk)}
 const spN=x=>Array.isArray(x.sp)?x.sp.reduce((a,b)=>a+b,0):x.sp;
 const SEPA=["Giá trên MA150 & MA200","MA150 trên MA200","MA200 đi lên ≥ 1 tháng","MA50 trên MA150 & MA200","Giá trên MA50","Cao hơn đáy 52 tuần ≥ 30%","Cách đỉnh 52 tuần ≤ 25%","Sức mạnh giá (RS) ≥ 70"];
+const VST={buy:["Điểm mua VCP","#0a8a4a","Vừa vượt pivot (≤ 3 phiên) với khối lượng ≥ 1,2 lần trung bình, giá chưa chạy quá 5% trên pivot."],
+  near:["Gần điểm mua","#1f6feb","Giá dưới pivot không quá 5%, khối lượng đang cạn. Chờ phiên vượt pivot với khối lượng lớn."],
+  forming:["Đang hình thành","#d97706","Giá dưới pivot 5–10%, các nhịp đã co hẹp dần, khối lượng đang cạn."]};
+function renderVcp(){
+  const all=state.mk==="all";let items;
+  if(all)items=(G?G.items:[]).filter(x=>x.vcp);
+  else items=Object.entries(M().stocks).filter(([t,x])=>x.vcp).map(([t,x])=>({...x,t,m:state.mk}));
+  const ord={buy:0,near:1,forming:2};
+  items.sort((a,b)=>ord[a.vcp.st]-ord[b.vcp.st]||(b.rs??0)-(a.rs??0));
+  $("scrTitle").textContent=`${items.length} mã có mẫu hình VCP · ${all?"tất cả thị trường":IDX.markets[state.mk].label}`;
+  let html="";
+  for(const k of ["buy","near","forming"]){const g=items.filter(x=>x.vcp.st===k);
+    html+=`<li class="sub" style="color:${VST[k][1]}">${VST[k][0]} · ${g.length} mã</li>`+(g.length?g.map((x,i)=>vcpRow(x,i,all)).join(""):`<li class="empty" style="padding:4px 0 10px">Chưa có mã nào.</li>`)}
+  $("scrRows").innerHTML=html;
+  $("scrNote").textContent="VCP (Volatility Contraction Pattern, Mark Minervini): trong xu hướng tăng (SEPA ≥ 7/8), giá tạo nền với ≥ 2 nhịp giảm mỗi nhịp nông hơn nhịp trước (nhịp đầu 8–50%, nhịp cuối ≤ 12%), khối lượng cạn dần. Điểm mua (pivot) = đỉnh của nhịp co hẹp cuối. Máy nhận diện bằng quy tắc nên có thể sai, hãy tự xem lại biểu đồ trước khi quyết định.";
+  const key=pickKey();let pk=state.pick[key];
+  if(!pk||!items.some(x=>x.t===pk.t))pk=state.pick[key]=items[0]?{t:items[0].t,m:items[0].m}:null;
+  showDetail(pk);
+}
+function vcpRow(x,i,all){
+  const cur=IDX.markets[x.m]?.currency,on=state.pick[pickKey()]?.t===x.t,V=x.vcp,S=VST[V.st];
+  return `<li><button class="row" data-t="${esc(x.t)}" data-m="${esc(x.m)}" aria-pressed="${on}">
+    <span class="rk">${i+1}</span><span class="tk">${esc(short(x.t))}${all?`<span class="badge" style="--c:#475569">${esc(IDX.markets[x.m]?.label||x.m)}</span>`:""}<span class="badge" style="--c:${S[1]}">${esc(S[0])}</span><small>${esc(x.n)}</small>
+    <span class="px">${esc(price(x.p,cur))} · pivot ${esc(price(V.pivot,cur))}</span><small>Nhịp co: ${V.depths.map(d=>(d*100).toFixed(0)+"%").join(" → ")}</small></span>
+    <span class="sc ${V.dist>=0?"up":""}" style="${V.dist<0?"color:var(--ink)":""}">${pct(V.dist)}<small>so với pivot${x.rs!=null?" · RS "+x.rs:""}</small></span></button></li>`;
+}
+function vcpBox(s,cur){
+  const V=s.vcp,S=VST[V.st],P=v=>(v>0?"+":"")+(v*100).toFixed(1)+"%";
+  const risk=s.p>0?V.stop/s.p-1:null;
+  const items=[["Trạng thái",S[0]+": "+S[2]],["Điểm mua (pivot)",`${price(V.pivot,cur)} · vùng mua tới ${price(V.pivot*1.05,cur)} (+5%)`],["Giá hiện tại",`${price(s.p,cur)} · ${P(V.dist)} so với pivot`],
+    ["Các nhịp co hẹp",V.depths.map(d=>(d*100).toFixed(1)+"%").join(" → ")+` · nền dài ${V.baseLen} phiên`],["Khối lượng",V.dry!=null?`10 phiên gần nhất bằng ${Math.round(V.dry*100)}% trung bình 50 phiên`:"—"],
+    ["Phiên vượt pivot",V.boDays==null?"Chưa vượt":`${V.boDays===0?"Hôm nay":V.boDays+" phiên trước"} · khối lượng ${V.boVol!=null?V.boVol.toFixed(1)+"×":"—"} trung bình`],
+    ["Cắt lỗ tham khảo",`Đáy nhịp cuối ${price(V.stop,cur)}${risk!=null?" ("+P(risk)+" từ giá hiện tại)":""}`]];
+  return `<p class="hint" style="margin:0 0 6px;color:${S[1]};font-weight:600">${esc(S[0])}</p><ul class="clist" style="margin:0 0 12px">${items.map(([a,b])=>`<li><b style="font-weight:600">${esc(a)}</b><span>${esc(b)}</span></li>`).join("")}</ul>`;
+}
 function renderSepa(){
   const all=state.mk==="all";let items;
   if(all)items=(G?G.items:[]).filter(x=>x.sp!=null&&x.sp>=7);
@@ -443,13 +478,14 @@ function drawDetail(m,t){
   const why=[`Giá ${f2(s.p)} · MA50 ${f2(x.ma50)} · MA200 ${f2(x.ma200)}`,`3 tháng ${pct(s["3m"])} · 6 tháng ${pct(s["6m"])}`,
     `Giảm ${(x.drop*100).toFixed(1)}% từ đỉnh 20 phiên · MA20 ${f2(x.ma20)}`,x.volRatio==null?"Chưa có nhịp chỉnh rõ":`KL nhịp chỉnh bằng ${Math.round(x.volRatio*100)}% KL trước đỉnh`,
     `RSI ${x.rsi} · thấp nhất 10 phiên ${x.rsiMin}`,x.sig?`Có: ${x.sig}`:"Chưa có"];
-  box.innerHTML=`<div class="chart-h"><h2>${esc(short(t))} · ${esc(s.n)}</h2><span>${esc(price(s.p,cur))} · ${state.mode==="sepa"&&s.sp?"SEPA "+spN(s)+"/8":"đạt "+s.f.reduce((a,b)=>a+b,0)+"/6"}${S?`<span class="badge" style="--c:${S[3]}">${esc(S[1])}</span>`:""}</span></div>
-    ${s.sc!=null&&state.mode!=="sepa"?`<div style="display:flex;align-items:center;gap:12px;margin:4px 0 10px"><b class="big" style="font-size:44px;color:${scC(s.sc)}">${s.sc}</b><span class="hint" style="margin:0">điểm đáng mua / 100</span></div>
+  box.innerHTML=`<div class="chart-h"><h2>${esc(short(t))} · ${esc(s.n)}</h2><span>${esc(price(s.p,cur))} · ${(state.mode==="sepa"||state.mode==="vcp")&&s.sp?"SEPA "+spN(s)+"/8":"đạt "+s.f.reduce((a,b)=>a+b,0)+"/6"}${S?`<span class="badge" style="--c:${S[3]}">${esc(S[1])}</span>`:""}</span></div>
+    ${s.vcp&&state.mode==="vcp"?vcpBox(s,cur):""}
+    ${s.sc!=null&&state.mode!=="sepa"&&state.mode!=="vcp"?`<div style="display:flex;align-items:center;gap:12px;margin:4px 0 10px"><b class="big" style="font-size:44px;color:${scC(s.sc)}">${s.sc}</b><span class="hint" style="margin:0">điểm đáng mua / 100</span></div>
     <div class="clist" style="margin:0 0 12px">${SCP.map(([l,mx],i)=>`<div style="font-size:13px"><div style="display:flex;justify-content:space-between"><span>${esc(l)}</span><b>${s.sb[i]}/${mx}</b></div><div class="bar" style="margin-top:4px"><span style="width:${s.sb[i]/mx*100}%;background:${scC(s.sc)}"></span></div></div>`).join("")}</div>`:""}
-    ${S&&state.mode!=="sepa"?`<p class="hint" style="margin:0 0 8px">${esc(S[1])}: ${esc(S[4])}</p>`:""}
+    ${S&&state.mode!=="sepa"&&state.mode!=="vcp"?`<p class="hint" style="margin:0 0 8px">${esc(S[1])}: ${esc(S[4])}</p>`:""}
     ${s.sp&&state.mode==="sepa"?sepaBox(s,cur):""}
     <div class="cx" id="pxBox"><canvas id="pxC" aria-label="Giá và đường MA"></canvas></div>
-    <div class="chips"><span class="chip"><i style="background:var(--ink)"></i>Giá</span><span class="chip"><i style="background:#1f6feb"></i>MA20</span><span class="chip"><i style="background:#d97706"></i>MA50</span>${dt.ma150?`<span class="chip"><i style="background:#7c3aed"></i>MA150</span>`:""}<span class="chip"><i style="background:#e8251a"></i>MA200</span></div>
+    <div class="chips"><span class="chip"><i style="background:var(--ink)"></i>Giá</span><span class="chip"><i style="background:#1f6feb"></i>MA20</span><span class="chip"><i style="background:#d97706"></i>MA50</span>${dt.ma150?`<span class="chip"><i style="background:#7c3aed"></i>MA150</span>`:""}${s.vcp&&state.mode==="vcp"?`<span class="chip"><i style="background:#0a8a4a"></i>Pivot</span>`:""}<span class="chip"><i style="background:#e8251a"></i>MA200</span></div>
     <p class="hint">Khối lượng</p><div class="cx" id="volBox"><canvas id="volC" aria-label="Khối lượng"></canvas></div>
     <p class="hint">RSI 14 (vạch 40 = vùng yếu, 70 = quá mua)</p><div class="cx" id="rsiBox"><canvas id="rsiC" aria-label="RSI"></canvas></div>
     <ul class="clist">${CRIT.map(([k,l],i)=>`<li class="${s.f[i]?"ok":"no"}"><b>${esc(l)}</b><span>${esc(why[i])}</span></li>`).join("")}</ul>`;
@@ -460,8 +496,8 @@ function drawDetail(m,t){
   const labels=m.dates,L=(d,c,w,dash)=>({data:d,borderColor:c,borderWidth:w,borderDash:dash||[],pointRadius:0,spanGaps:true,tension:.1});
   const mk=()=>({responsive:true,maintainAspectRatio:false,animation:false,interaction:{mode:"index",intersect:false},plugins:{legend:{display:false}},
     scales:{x:{ticks:{color:tick,maxTicksLimit:5,maxRotation:0,callback:function(v){return this.getLabelForValue(v).slice(5).replace("-","/")}},grid:{display:false}},y:{ticks:{color:tick},grid:{color:grid}}}});
-  const px=mk();px.plugins.tooltip={callbacks:{label:c=>` ${["Giá","MA20","MA50","MA200","MA150"][c.datasetIndex]}: ${price(c.parsed.y,cur)}`}};
-  sch.p=new Chart($("pxC"),{type:"line",data:{labels,datasets:[L(m.series[t],ink,2),L(dt.ma20,"#1f6feb",1.5),L(dt.ma50,"#d97706",1.5),L(dt.ma200,"#e8251a",1.5,[5,4])].concat(dt.ma150?[L(dt.ma150,"#7c3aed",1.5)]:[])},options:px});
+  const px=mk();px.plugins.tooltip={callbacks:{label:c=>` ${["Giá","MA20","MA50","MA200","MA150","Pivot"][c.datasetIndex]}: ${price(c.parsed.y,cur)}`}};
+  sch.p=new Chart($("pxC"),{type:"line",data:{labels,datasets:[L(m.series[t],ink,2),L(dt.ma20,"#1f6feb",1.5),L(dt.ma50,"#d97706",1.5),L(dt.ma200,"#e8251a",1.5,[5,4])].concat(dt.ma150?[L(dt.ma150,"#7c3aed",1.5)]:[]).concat(s.vcp&&state.mode==="vcp"?[L(labels.map(()=>s.vcp.pivot),"#0a8a4a",1.5,[2,3])]:[])},options:px});
   const vo=mk();vo.scales.x.display=false;vo.scales.y.ticks.maxTicksLimit=3;vo.scales.y.ticks.callback=v=>v>=1e6?(v/1e6).toFixed(0)+"M":v>=1e3?(v/1e3).toFixed(0)+"K":v;
   vo.plugins.tooltip={callbacks:{label:c=>" KL: "+Number(c.parsed.y).toLocaleString("vi-VN")}};
   sch.v=new Chart($("volC"),{type:"bar",data:{labels,datasets:[{data:dt.vol,backgroundColor:dt.vol.map((v,i)=>i&&m.series[t][i]!=null&&m.series[t][i-1]!=null&&m.series[t][i]<m.series[t][i-1]?"rgba(232,37,26,.55)":"rgba(10,138,74,.55)")}]},options:vo});

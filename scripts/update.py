@@ -13,6 +13,9 @@ from pathlib import Path
 
 import pandas as pd
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import vcp  # noqa: E402
+
 ROOT = Path(__file__).resolve().parent.parent
 TOP_N = 30          # số mã giữ lại trong bảng xếp hạng mỗi kỳ
 PERIODS = {"1m": 1, "3m": 3, "6m": 6}
@@ -346,6 +349,13 @@ def build_market(key, cfg, fetch=download_ohlcv):
         stats[t] = row
     add_scores(stats)
     add_sepa(stats, sepa_raws)
+    # VCP: chỉ xét mã đang trong xu hướng tăng giai đoạn 2 (SEPA ≥ 7/8)
+    for t, x in stats.items():
+        if x.get("sp") and sum(x["sp"]) >= 7:
+            df = pd.concat([ohlcv[f][t] for f in ("High", "Low", "Close", "Volume")], axis=1).dropna()
+            res = vcp.detect(*(df.iloc[:, k].to_numpy(dtype=float) for k in range(4)))
+            if res:
+                x["vcp"] = res
     for p in PERIODS:
         ranked = sorted((x for x in stats.values() if x[p] is not None), key=lambda x: x[p], reverse=True)
         rankings[p] = [x["t"] for x in ranked[:TOP_N]]
@@ -363,7 +373,9 @@ def build_market(key, cfg, fetch=download_ohlcv):
     sepa_all = sorted((x for x in stats.values() if "sp" in x and sum(x["sp"]) >= 7),
                       key=lambda x: (-sum(x["sp"]), -(x["rs"] or 0)))
     sepa_pass = [x["t"] for x in sepa_all if sum(x["sp"]) == 8]
-    detail_keep = list(dict.fromkeys(by_score[:40] + sepa_pass[:40] + screen_keep + [x["t"] for x in staged]))[:150]
+    vcp_list = [x["t"] for x in sorted((x for x in stats.values() if x.get("vcp")),
+                                       key=lambda x: ({"buy": 0, "near": 1, "forming": 2}[x["vcp"]["st"]], -(x["rs"] or 0)))]
+    detail_keep = list(dict.fromkeys(vcp_list[:40] + by_score[:40] + sepa_pass[:40] + screen_keep + [x["t"] for x in staged]))[:170]
     top_scored = set(by_score[:100])
     keep.update(detail_keep)
     staged_light = {x["t"] for x in staged} - set(detail_keep)
@@ -402,6 +414,7 @@ def build_market(key, cfg, fetch=download_ohlcv):
         "updated": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "stocks": {t: stats[t] for t in (keep | staged_light | top_scored | {x["t"] for x in sepa_all}) if t in stats},
         "sepa": len(sepa_pass),
+        "vcp": {k: sum(1 for t in vcp_list if stats[t]["vcp"]["st"] == k) for k in ("buy", "near", "forming")},
         "stages": stage_counts,
         "rankings": rankings, "benchmark": bench,
         "dates": dates, "series": series, "detail": detail,
@@ -450,12 +463,12 @@ def main(fetch=download_ohlcv, out_dir=DATA_DIR, only=None):
         if not f.exists():
             continue
         m = json.loads(f.read_text(encoding="utf-8"))
-        index["markets"][key] = {k: m.get(k) for k in ("label", "universe", "currency", "asOf", "updated", "count", "stages", "sepa")}
+        index["markets"][key] = {k: m.get(k) for k in ("label", "universe", "currency", "asOf", "updated", "count", "stages", "sepa", "vcp")}
         for t, x in m["stocks"].items():
             if x.get("s") or x.get("sc") is not None:
                 items.append({"t": t, "n": x["n"], "m": key, "p": x["p"], "d": x.get("d"), "s": x.get("s"),
                               "f": x.get("f"), "3m": x.get("3m"), "6m": x.get("6m"), "sc": x.get("sc"),
-                              "sp": sum(x["sp"]) if x.get("sp") else None, "rs": x.get("rs")})
+                              "sp": sum(x["sp"]) if x.get("sp") else None, "rs": x.get("rs"), "vcp": x.get("vcp")})
     if not index["markets"]:
         sys.exit("Không thị trường nào có dữ liệu")
     (out_dir / "index.json").write_text(json.dumps(index, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
