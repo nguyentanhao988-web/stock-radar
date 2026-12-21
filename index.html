@@ -130,6 +130,11 @@ footer{color:var(--mute);font-size:13px;padding:8px 0 30px}
 .clist span{color:var(--mute)}
 </style>
 <div id="viewScr" class="wrap" hidden>
+  <section class="card" id="rsdCard" hidden>
+    <h2 style="font-size:20px">Thị trường chung đã giảm thế nào?</h2>
+    <div id="rsdMk" class="kpi"></div>
+    <p class="hint" id="rsdHint"></p>
+  </section>
   <section class="card" id="stgCard">
     <h2 style="font-size:20px">Giai đoạn setup</h2>
     <p class="hint" style="margin:4px 0 10px">Hệ thống tự quét và xếp mỗi mã vào một giai đoạn. Chạm để xem danh sách.</p>
@@ -270,13 +275,13 @@ function load(k){
 function render(){
   if(state.mk==="all"&&state.mode==="top")state.mk="us";
   if(state.mk!=="all"&&!IDX.markets[state.mk])state.mk=Object.keys(IDX.markets)[0];
-  seg($("mode"),[["score","Điểm mua"],["vcp","VCP"],["sepa","SEPA"],["top","Tăng mạnh"],["scr","Giai đoạn"],["bt","Kiểm chứng"]],"mode");
+  seg($("mode"),[["score","Điểm mua"],["giam","Mạnh khi giảm"],["vcp","VCP"],["sepa","SEPA"],["top","Tăng mạnh"],["scr","Giai đoạn"],["bt","Kiểm chứng"]],"mode");
   $("viewTop").hidden=state.mode!=="top";$("viewScr").hidden=state.mode==="top"||state.mode==="bt";$("viewBt").hidden=state.mode!=="bt";$("pd").style.display=state.mode==="top"?"":"none";
-  $("stgCard").hidden=state.mode!=="scr";$("viewScr").classList.toggle("score",["score","sepa","vcp"].includes(state.mode));
+  $("stgCard").hidden=state.mode!=="scr";$("viewScr").classList.toggle("score",["score","sepa","vcp","giam"].includes(state.mode));$("rsdCard").hidden=state.mode!=="giam";
   seg($("mk"),(state.mode!=="top"?[["all","Tất cả"]]:[]).concat(Object.entries(IDX.markets).map(([k,v])=>[k,v.label])),"mk");
   $("sample").style.display=IDX.sample?"block":"none";
   if(state.mode==="bt")return renderBt();
-  if(state.mk==="all"){$("upd").textContent=`Quét ${Object.values(IDX.markets).reduce((a,m)=>a+(m.count||0),0)} mã ở ${Object.keys(IDX.markets).length} thị trường · cập nhật ${new Date(IDX.generated).toLocaleString("vi-VN",{dateStyle:"short",timeStyle:"short"})}`;state.mode==="score"?renderScore():state.mode==="sepa"?renderSepa():state.mode==="vcp"?renderVcp():renderScr();return}
+  if(state.mk==="all"){$("upd").textContent=`Quét ${Object.values(IDX.markets).reduce((a,m)=>a+(m.count||0),0)} mã ở ${Object.keys(IDX.markets).length} thị trường · cập nhật ${new Date(IDX.generated).toLocaleString("vi-VN",{dateStyle:"short",timeStyle:"short"})}`;state.mode==="score"?renderScore():state.mode==="sepa"?renderSepa():state.mode==="vcp"?renderVcp():state.mode==="giam"?renderRsd():renderScr();return}
   if(!D.markets[state.mk]){$("upd").textContent="Đang tải dữ liệu…";const k=state.mk;load(k).then(()=>{if(state.mk===k)render()}).catch(()=>{$("upd").textContent="Không tải được dữ liệu thị trường này"});return}
   const m=M(),per=PERIODS.find(p=>p[0]===state.p);
   seg($("pd"),PERIODS.map(p=>[p[0],p[1]]),"p");
@@ -301,7 +306,7 @@ function render(){
       <span class="pc ${cls(v)}">${pct(v)}<small>${others}</small></span>
       <span class="bar"><span style="width:${Math.max(0,(v||0)/max*100).toFixed(1)}%"></span></span></button></li>`}).join(""):`<li class="empty">Không có mã khớp.</li>`;
   $("upd").textContent=`Giá lúc ${new Date(m.updated||IDX.generated).toLocaleString("vi-VN",{dateStyle:"short",timeStyle:"short"})} (trễ ~15–20 phút) · ${m.count} mã`;
-  if(state.mode==="top")drawChart();else if(state.mode==="score")renderScore();else if(state.mode==="sepa")renderSepa();else if(state.mode==="vcp")renderVcp();else renderScr();
+  if(state.mode==="top")drawChart();else if(state.mode==="score")renderScore();else if(state.mode==="sepa")renderSepa();else if(state.mode==="vcp")renderVcp();else if(state.mode==="giam")renderRsd();else renderScr();
 }
 function renderScr(){
   const all=state.mk==="all",m=all?null:M();
@@ -359,7 +364,7 @@ function renderBt(){
     $("eqKpi").innerHTML=[["Lãi kép/năm (10 mã)",PS(eq.cagrTop)],["Lãi kép/năm (thị trường)",PS(eq.cagrMkt)],["Sụt giảm sâu nhất (10 mã)",PS(eq.ddTop)],["Sụt giảm sâu nhất (thị trường)",PS(eq.ddMkt)]].map(([l,v])=>`<div>${esc(l)}<b>${esc(v)}</b></div>`).join("");
   }
 }
-function pickKey(){return ["score","sepa","vcp"].includes(state.mode)?state.mode+"-"+state.mk:(state.mk==="all"?"all":state.mk)}
+function pickKey(){return ["score","sepa","vcp","giam"].includes(state.mode)?state.mode+"-"+state.mk:(state.mk==="all"?"all":state.mk)}
 const spN=x=>Array.isArray(x.sp)?x.sp.reduce((a,b)=>a+b,0):x.sp;
 const SEPA=["Giá trên MA150 & MA200","MA150 trên MA200","MA200 đi lên ≥ 1 tháng","MA50 trên MA150 & MA200","Giá trên MA50","Cao hơn đáy 52 tuần ≥ 30%","Cách đỉnh 52 tuần ≤ 25%","Sức mạnh giá (RS) ≥ 70"];
 const VST={buy:["Điểm mua VCP","#0a8a4a","Vừa vượt pivot (≤ 3 phiên) với khối lượng ≥ 1,2 lần trung bình, giá chưa chạy quá 5% trên pivot."],
@@ -396,6 +401,47 @@ function vcpBox(s,cur){
     ["Phiên vượt pivot",V.boDays==null?"Chưa vượt":`${V.boDays===0?"Hôm nay":V.boDays+" phiên trước"} · khối lượng ${V.boVol!=null?V.boVol.toFixed(1)+"×":"—"} trung bình`],
     ["Cắt lỗ tham khảo",`Đáy nhịp cuối ${price(V.stop,cur)}${risk!=null?" ("+P(risk)+" từ giá hiện tại)":""}`]];
   return `<p class="hint" style="margin:0 0 6px;color:${S[1]};font-weight:600">${esc(S[0])}</p><ul class="clist" style="margin:0 0 12px">${items.map(([a,b])=>`<li><b style="font-weight:600">${esc(a)}</b><span>${esc(b)}</span></li>`).join("")}</ul>`;
+}
+const RSD=["Giảm ít hơn thị trường","MA20 > MA50 & giữ MA50","Khối lượng thấp khi giảm","Hồi phục sớm & mạnh hơn"];
+const fmtD=d=>d?d.slice(8,10)+"/"+d.slice(5,7):"—";
+function renderRsd(){
+  const all=state.mk==="all",P=v=>(v>0?"+":"")+(v*100).toFixed(1)+"%";
+  const mks=Object.entries(IDX.markets).filter(([k,v])=>v.rsd&&(all||k===state.mk));
+  $("rsdMk").innerHTML=mks.length?mks.map(([k,v])=>{const r=v.rsd;return `<div>${esc(v.label)} · ${esc(r.src)}<b class="${cls(r.dd)}">${P(r.dd)}</b>${fmtD(r.P)} → ${fmtD(r.T)}, sau đó ${P(r.rec)}</div>`}).join(""):`<div>Thị trường này quá ít mã để so sánh.</div>`;
+  const weak=mks.some(([k,v])=>Math.abs(v.rsd.dd)<0.03),fresh=mks.some(([k,v])=>v.rsd.rec===0);
+  $("rsdHint").textContent="Đợt giảm sâu nhất của thị trường trong ~6 tháng gần nhất (đỉnh → đáy), dùng để so sánh từng mã."+(weak?" Lưu ý: đợt giảm dưới 3% nên kết quả chưa có nhiều ý nghĩa.":"")+(fresh?" Thị trường đang ở đáy, chưa hồi phục nên tiêu chí hồi phục chưa đánh giá được.":"");
+  let items;
+  if(all)items=(G?G.items:[]).filter(x=>x.rsd);
+  else items=Object.entries(M().stocks).filter(([t,x])=>x.rsd).map(([t,x])=>({...x,t,m:state.mk}));
+  items.sort((a,b)=>b.rsd.top-a.rsd.top||b.rsd.sc-a.rsd.sc);
+  const top=items.filter(x=>x.rsd.top),rest=items.filter(x=>!x.rsd.top&&x.rsd.sc>=50).slice(0,60);
+  $("scrTitle").textContent=`${top.length} mã ưu tiên cao nhất · ${all?"tất cả thị trường":IDX.markets[state.mk].label}`;
+  $("scrRows").innerHTML=`<li class="sub" style="color:#0a8a4a">Ưu tiên cao nhất: giảm ít hơn thị trường, giữ MA50, hồi phục trước thị trường</li>`+
+    (top.length?top.map((x,i)=>rsdRow(x,i,all)).join(""):`<li class="empty" style="padding:4px 0 10px">Chưa có mã nào đạt cả 3 điều.</li>`)+
+    (rest.length?`<li class="sub">Khác (điểm ≥ 50)</li>`+rest.map((x,i)=>rsdRow(x,top.length+i,all)).join(""):"");
+  $("scrNote").textContent="Điểm 0–100: giảm ít hơn thị trường (35) + MA20 trên MA50 và giữ MA50 trong đợt giảm (25) + khối lượng phiên giảm thấp hơn phiên tăng (10) + chạm đáy không muộn hơn thị trường và hồi phục mạnh hơn (30). Thị trường = chỉ số (S&P 500, Nikkei 225); Việt Nam dùng trung bình 50 mã vì không có dữ liệu VN-Index.";
+  const key=pickKey();let pk=state.pick[key];
+  if(!pk||!items.some(x=>x.t===pk.t))pk=state.pick[key]=items[0]?{t:items[0].t,m:items[0].m}:null;
+  showDetail(pk);
+}
+function rsdRow(x,i,all){
+  const cur=IDX.markets[x.m]?.currency,on=state.pick[pickKey()]?.t===x.t,R=x.rsd,MK=IDX.markets[x.m]?.rsd||{},P=v=>v==null?"—":(v>0?"+":"")+(v*100).toFixed(1)+"%";
+  return `<li><button class="row" data-t="${esc(x.t)}" data-m="${esc(x.m)}" aria-pressed="${on}">
+    <span class="rk">${i+1}</span><span class="tk">${esc(short(x.t))}${all?`<span class="badge" style="--c:#475569">${esc(IDX.markets[x.m]?.label||x.m)}</span>`:""}<small>${esc(x.n)}</small>
+    <span class="px">${esc(price(x.p,cur))} <em class="${cls(x.d)}">${x.d==null?"":pct(x.d)+" 1 ngày"}</em></span>
+    <small style="white-space:normal">Đợt giảm: <b class="${cls(R.dd)}">${P(R.dd)}</b> (TT ${P(MK.dd)}) · Hồi: <b class="${cls(R.rec)}">${P(R.rec)}</b> (TT ${P(MK.rec)})</small>
+    <span class="dots">${R.f.map((v,k)=>`<i class="${v?"on":""}" title="${esc(RSD[k])}"></i>`).join("")}</span></span>
+    <span class="sc" style="color:${scC(R.sc)}">${R.sc}<small>điểm</small></span></button></li>`;
+}
+function rsdBox(s,m,cur){
+  const R=s.rsd,MK=m.rsd||{},P=v=>v==null?"—":(v>0?"+":"")+(v*100).toFixed(1)+"%";
+  const why=[`Từ ${fmtD(MK.P)} đến ${fmtD(MK.T)}: mã ${P(R.dd)}, thị trường ${P(MK.dd)}`,
+    `${s.x&&s.x.ma20>s.x.ma50?"MA20 trên MA50":"MA20 dưới MA50"} · lúc thấp nhất cách MA50 ${P(R.held)}`,
+    R.volR==null?"Không đủ phiên để so sánh":`KL phiên giảm bằng ${Math.round(R.volR*100)}% KL phiên tăng`,
+    `Đáy của mã ${fmtD(R.low)} (thị trường ${fmtD(MK.T)}) · từ đáy thị trường: mã ${P(R.rec)}, thị trường ${P(MK.rec)}`];
+  return `<div style="display:flex;align-items:center;gap:12px;margin:4px 0 10px"><b class="big" style="font-size:44px;color:${scC(R.sc)}">${R.sc}</b><span class="hint" style="margin:0">điểm mạnh khi giảm / 100${R.top?" · ưu tiên cao nhất":""}</span></div>
+    <ul class="clist" style="margin:0 0 12px">${RSD.map((l,i)=>`<li class="${R.f[i]?"ok":"no"}"><b>${esc(l)}</b><span>${esc(why[i])}</span></li>`).join("")}</ul>
+    <p class="hint" style="margin:0 0 4px">So với thị trường từ đỉnh ${fmtD(MK.P)} (%)</p><div class="cx" style="height:180px"><canvas id="cmpC" aria-label="So sánh với thị trường"></canvas></div>`;
 }
 function renderSepa(){
   const all=state.mk==="all";let items;
@@ -480,9 +526,10 @@ function drawDetail(m,t){
     `RSI ${x.rsi} · thấp nhất 10 phiên ${x.rsiMin}`,x.sig?`Có: ${x.sig}`:"Chưa có"];
   box.innerHTML=`<div class="chart-h"><h2>${esc(short(t))} · ${esc(s.n)}</h2><span>${esc(price(s.p,cur))} · ${(state.mode==="sepa"||state.mode==="vcp")&&s.sp?"SEPA "+spN(s)+"/8":"đạt "+s.f.reduce((a,b)=>a+b,0)+"/6"}${S?`<span class="badge" style="--c:${S[3]}">${esc(S[1])}</span>`:""}</span></div>
     ${s.vcp&&state.mode==="vcp"?vcpBox(s,cur):""}
-    ${s.sc!=null&&state.mode!=="sepa"&&state.mode!=="vcp"?`<div style="display:flex;align-items:center;gap:12px;margin:4px 0 10px"><b class="big" style="font-size:44px;color:${scC(s.sc)}">${s.sc}</b><span class="hint" style="margin:0">điểm đáng mua / 100</span></div>
+    ${s.rsd&&state.mode==="giam"?rsdBox(s,m,cur):""}
+    ${s.sc!=null&&!["sepa","vcp","giam"].includes(state.mode)?`<div style="display:flex;align-items:center;gap:12px;margin:4px 0 10px"><b class="big" style="font-size:44px;color:${scC(s.sc)}">${s.sc}</b><span class="hint" style="margin:0">điểm đáng mua / 100</span></div>
     <div class="clist" style="margin:0 0 12px">${SCP.map(([l,mx],i)=>`<div style="font-size:13px"><div style="display:flex;justify-content:space-between"><span>${esc(l)}</span><b>${s.sb[i]}/${mx}</b></div><div class="bar" style="margin-top:4px"><span style="width:${s.sb[i]/mx*100}%;background:${scC(s.sc)}"></span></div></div>`).join("")}</div>`:""}
-    ${S&&state.mode!=="sepa"&&state.mode!=="vcp"?`<p class="hint" style="margin:0 0 8px">${esc(S[1])}: ${esc(S[4])}</p>`:""}
+    ${S&&!["sepa","vcp","giam"].includes(state.mode)?`<p class="hint" style="margin:0 0 8px">${esc(S[1])}: ${esc(S[4])}</p>`:""}
     ${s.sp&&state.mode==="sepa"?sepaBox(s,cur):""}
     <div class="cx" id="pxBox"><canvas id="pxC" aria-label="Giá và đường MA"></canvas></div>
     <div class="chips"><span class="chip"><i style="background:var(--ink)"></i>Giá</span><span class="chip"><i style="background:#1f6feb"></i>MA20</span><span class="chip"><i style="background:#d97706"></i>MA50</span>${dt.ma150?`<span class="chip"><i style="background:#7c3aed"></i>MA150</span>`:""}${s.vcp&&state.mode==="vcp"?`<span class="chip"><i style="background:#0a8a4a"></i>Pivot</span>`:""}<span class="chip"><i style="background:#e8251a"></i>MA200</span></div>
@@ -503,6 +550,13 @@ function drawDetail(m,t){
   sch.v=new Chart($("volC"),{type:"bar",data:{labels,datasets:[{data:dt.vol,backgroundColor:dt.vol.map((v,i)=>i&&m.series[t][i]!=null&&m.series[t][i-1]!=null&&m.series[t][i]<m.series[t][i-1]?"rgba(232,37,26,.55)":"rgba(10,138,74,.55)")}]},options:vo});
   const ro=mk();ro.scales.y.min=10;ro.scales.y.max=90;ro.scales.y.ticks.stepSize=30;ro.scales.x.display=false;
   ro.plugins.tooltip={filter:c=>c.datasetIndex===0,callbacks:{label:c=>" RSI: "+c.parsed.y}};
+  if(s.rsd&&state.mode==="giam"&&m.mser&&$("cmpC")&&m.rsd){
+    const i0=Math.max(0,m.dates.indexOf(m.rsd.P)),ser=m.series[t],ms=m.mser;
+    const nz=(a)=>{const b=a[i0];return a.slice(i0).map(v=>v==null||!b?null:+((v/b-1)*100).toFixed(2))};
+    const co=mk();co.plugins.legend={display:true,labels:{color:tick,boxWidth:12}};co.scales.y.ticks.callback=v=>(v>0?"+":"")+v+"%";
+    co.plugins.tooltip={callbacks:{label:c=>` ${c.dataset.label}: ${c.parsed.y>0?"+":""}${c.parsed.y.toFixed(1)}%`}};
+    sch.c=new Chart($("cmpC"),{type:"line",data:{labels:labels.slice(i0),datasets:[{label:short(t),data:nz(ser),borderColor:ink,borderWidth:2,pointRadius:0,spanGaps:true},{label:m.rsd.src,data:nz(ms),borderColor:"#8a949e",borderDash:[5,4],borderWidth:2,pointRadius:0,spanGaps:true}]},options:co});
+  }
   sch.r=new Chart($("rsiC"),{type:"line",data:{labels,datasets:[L(dt.rsi,"#7c3aed",1.8),L(labels.map(()=>40),tick,1,[4,4]),L(labels.map(()=>70),tick,1,[4,4])]},options:ro});
 }
 $("rows").addEventListener("click",e=>{

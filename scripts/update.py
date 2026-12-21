@@ -15,6 +15,7 @@ import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import vcp  # noqa: E402
+import resilience  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 TOP_N = 30          # số mã giữ lại trong bảng xếp hạng mỗi kỳ
@@ -369,13 +370,31 @@ def build_market(key, cfg, fetch=download_ohlcv):
                     key=lambda x: (order[x["s"]], -(x["3m"] or -9)))
     stage_counts = {k: sum(1 for x in staged if x["s"] == k) for k in STAGES}
     # biểu đồ chi tiết: các mã của bộ lọc 6 điều kiện + tối đa 120 mã có giai đoạn
+    # Mạnh khi thị trường giảm (chỉ thị trường có ≥ 10 mã)
+    rsd_info, rsd_list, mline = None, [], None
+    if len(names) >= 10:
+        try:
+            mline, msrc = resilience.market_line(closes, list(names), bench_t)
+            P, T, dd_m, rec_m = resilience.decline_window(mline)
+            for t, x in stats.items():
+                res = resilience.score_stock(closes[t], ohlcv["Volume"][t], P, T, dd_m, rec_m)
+                if res:
+                    x["rsd"] = res
+            rsd_list = [x["t"] for x in sorted((x for x in stats.values() if x.get("rsd")),
+                                               key=lambda x: (-x["rsd"]["top"], -x["rsd"]["sc"]))]
+            rsd_info = {"P": P.strftime("%Y-%m-%d"), "T": T.strftime("%Y-%m-%d"), "dd": round(dd_m, 4),
+                        "rec": round(rec_m, 4), "src": bench_name if msrc == "chỉ số" else "Trung bình các mã",
+                        "top": sum(1 for t in rsd_list if stats[t]["rsd"]["top"])}
+        except Exception as e:  # noqa: BLE001
+            print(f"{key}: lỗi phần mạnh khi giảm {e}", file=sys.stderr)
+    rsd_keep = rsd_list[:60]
     by_score = [x["t"] for x in sorted((x for x in stats.values() if "sc" in x), key=lambda x: -x["sc"])]
     sepa_all = sorted((x for x in stats.values() if "sp" in x and sum(x["sp"]) >= 7),
                       key=lambda x: (-sum(x["sp"]), -(x["rs"] or 0)))
     sepa_pass = [x["t"] for x in sepa_all if sum(x["sp"]) == 8]
     vcp_list = [x["t"] for x in sorted((x for x in stats.values() if x.get("vcp")),
                                        key=lambda x: ({"buy": 0, "near": 1, "forming": 2}[x["vcp"]["st"]], -(x["rs"] or 0)))]
-    detail_keep = list(dict.fromkeys(vcp_list[:40] + by_score[:40] + sepa_pass[:40] + screen_keep + [x["t"] for x in staged]))[:170]
+    detail_keep = list(dict.fromkeys(vcp_list[:40] + rsd_keep[:40] + by_score[:40] + sepa_pass[:40] + screen_keep + [x["t"] for x in staged]))[:200]
     top_scored = set(by_score[:100])
     keep.update(detail_keep)
     staged_light = {x["t"] for x in staged} - set(detail_keep)
@@ -412,7 +431,9 @@ def build_market(key, cfg, fetch=download_ohlcv):
         "label": cfg["label"], "universe": cfg["universe"], "currency": cfg["currency"],
         "asOf": latest.strftime("%Y-%m-%d"), "count": len(stats),
         "updated": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-        "stocks": {t: stats[t] for t in (keep | staged_light | top_scored | {x["t"] for x in sepa_all}) if t in stats},
+        "stocks": {t: stats[t] for t in (keep | staged_light | top_scored | {x["t"] for x in sepa_all} | set(rsd_keep)) if t in stats},
+        "rsd": rsd_info,
+        "mser": None if mline is None else [r(v, 4) for v in mline.reindex(sub.index).tolist()],
         "sepa": len(sepa_pass),
         "vcp": {k: sum(1 for t in vcp_list if stats[t]["vcp"]["st"] == k) for k in ("buy", "near", "forming")},
         "stages": stage_counts,
@@ -463,12 +484,13 @@ def main(fetch=download_ohlcv, out_dir=DATA_DIR, only=None):
         if not f.exists():
             continue
         m = json.loads(f.read_text(encoding="utf-8"))
-        index["markets"][key] = {k: m.get(k) for k in ("label", "universe", "currency", "asOf", "updated", "count", "stages", "sepa", "vcp")}
+        index["markets"][key] = {k: m.get(k) for k in ("label", "universe", "currency", "asOf", "updated", "count", "stages", "sepa", "vcp", "rsd")}
         for t, x in m["stocks"].items():
             if x.get("s") or x.get("sc") is not None:
                 items.append({"t": t, "n": x["n"], "m": key, "p": x["p"], "d": x.get("d"), "s": x.get("s"),
                               "f": x.get("f"), "3m": x.get("3m"), "6m": x.get("6m"), "sc": x.get("sc"),
-                              "sp": sum(x["sp"]) if x.get("sp") else None, "rs": x.get("rs"), "vcp": x.get("vcp")})
+                              "sp": sum(x["sp"]) if x.get("sp") else None, "rs": x.get("rs"), "vcp": x.get("vcp"),
+                              "rsd": x.get("rsd")})
     if not index["markets"]:
         sys.exit("Không thị trường nào có dữ liệu")
     (out_dir / "index.json").write_text(json.dumps(index, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
