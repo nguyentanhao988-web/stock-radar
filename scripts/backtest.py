@@ -134,10 +134,22 @@ def compute(o, h, l, c, v, small):
         s_rev = 10 * f_rev
         score = s_trend + s_mom + s_pull + s_vol + s_rsi + s_rev
         score = np.where(invalid, np.minimum(score, 25), np.where(C < M200, np.minimum(score, 40), score))
+    # ---- SEPA Trend Template (8 tiêu chí) ----
+    ma150 = c.rolling(150).mean().to_numpy()
+    M200p = ma200.shift(22).to_numpy()
+    low52, high52 = c.rolling(252).min().to_numpy(), c.rolling(252).max().to_numpy()
+    roc = lambda n: (c / c.shift(n) - 1)  # noqa: E731
+    rs_raw = 2 * roc(63) + roc(126) + roc(189) + roc(252)
+    rs_ok = (rs_raw > 0).to_numpy() if small else (rs_raw.rank(axis=1, pct=True) * 98 + 1 >= 70).to_numpy()
+    with np.errstate(invalid="ignore"):
+        sepa = ((C > ma150) & (C > M200) & (ma150 > M200) & (M200 > M200p) & (M50 > ma150) & (M50 > M200)
+                & (C > M50) & (C >= low52 * 1.30) & (C >= high52 * 0.75) & rs_ok & ~np.isnan(high52))
     valid = ~np.isnan(M200) & ~np.isnan(C) & ~np.isnan(R)
     score = np.where(valid, np.round(score), np.nan)
     stage = np.where(valid, stage, "")
-    return pd.DataFrame(score, index=c.index, columns=c.columns), pd.DataFrame(stage, index=c.index, columns=c.columns)
+    sepa = np.where(valid, sepa, False)
+    return (pd.DataFrame(score, index=c.index, columns=c.columns), pd.DataFrame(stage, index=c.index, columns=c.columns),
+            pd.DataFrame(sepa, index=c.index, columns=c.columns))
 
 
 def summarize(fwd, excess):
@@ -151,21 +163,22 @@ def summarize(fwd, excess):
             "ex": round(float(np.nanmean(e)), 4), "beat": round(float((e > 0).mean()), 4)}
 
 
-def market_samples(c, score, stage):
+def market_samples(c, score, stage, sepa):
     """Các mẫu (mỗi 5 phiên) gồm điểm, giai đoạn, lợi nhuận tương lai và vượt trội so với trung bình thị trường."""
     T = len(c)
     first = int(np.argmax(score.notna().sum(axis=1).to_numpy() > 0))
     rows = np.arange(first, T, STEP)
-    out = {"score": [], "stage": []}
+    out = {"score": [], "stage": [], "sepa": []}
     for hzn in HORIZONS:
         out[f"f{hzn}"], out[f"e{hzn}"] = [], []
     fwd = {hzn: (c.shift(-hzn) / c - 1).to_numpy() for hzn in HORIZONS}
     mkt = {hzn: np.nanmean(fwd[hzn], axis=1) for hzn in HORIZONS}
-    S, G = score.to_numpy(), stage.to_numpy()
+    S, G, SP = score.to_numpy(), stage.to_numpy(), sepa.to_numpy()
     for i in rows:
         ok = ~np.isnan(S[i])
         out["score"].append(S[i][ok])
         out["stage"].append(G[i][ok])
+        out["sepa"].append(SP[i][ok].astype(bool))
         for hzn in HORIZONS:
             out[f"f{hzn}"].append(fwd[hzn][i][ok])
             out[f"e{hzn}"].append(fwd[hzn][i][ok] - mkt[hzn][i])
@@ -184,7 +197,9 @@ def tables(s):
         m = s["stage"] == k
         stages.append({"key": k or "none", **{str(hz): summarize(s[f"f{hz}"][m], s[f"e{hz}"][m]) for hz in HORIZONS}})
     base = {str(hz): summarize(s[f"f{hz}"], s[f"e{hz}"]) for hz in HORIZONS}
-    return {"buckets": buckets, "stages": stages, "all": base}
+    m = s["sepa"].astype(bool)
+    sepa = {str(hz): summarize(s[f"f{hz}"][m], s[f"e{hz}"][m]) for hz in HORIZONS}
+    return {"buckets": buckets, "stages": stages, "all": base, "sepa": sepa}
 
 
 def equity(c, score):
@@ -230,13 +245,13 @@ def main(fetch=None, out=update.DATA_DIR / "backtest.json"):
                 for t in cols:
                     df = pd.concat([x[[t]] for x in (o, h, l, c, v)], axis=1, keys=update.FIELDS).dropna()
                     df.columns = update.FIELDS
-                    sc_, st_ = compute(*(df[[f]].rename(columns={f: t}) for f in update.FIELDS), small=True)
-                    parts.append((sc_, st_))
+                    parts.append(compute(*(df[[f]].rename(columns={f: t}) for f in update.FIELDS), small=True))
                 score = pd.concat([p_[0] for p_ in parts], axis=1).reindex(c.index)
                 stage = pd.concat([p_[1] for p_ in parts], axis=1).reindex(c.index).fillna("")
+                sepa = pd.concat([p_[2] for p_ in parts], axis=1).reindex(c.index).fillna(False)
             else:
-                score, stage = compute(o, h, l, c, v, small=len(cols) < 10)
-            s, span = market_samples(c, score, stage)
+                score, stage, sepa = compute(o, h, l, c, v, small=len(cols) < 10)
+            s, span = market_samples(c, score, stage, sepa)
             entry = {"label": cfg["label"], "span": span, "assets": len(cols), "samples": int(len(s["score"])), **tables(s)}
             if len(cols) >= TOP_N * 2:
                 entry["equity"] = equity(c, score)

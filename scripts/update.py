@@ -185,6 +185,47 @@ def screen(o, h, l, c, v, ret3, ret6):
     return [int(f[k]) for k in CRITERIA], info
 
 
+# ---------- SEPA Trend Template (Mark Minervini) ----------
+SEPA = ["Giá trên MA150 & MA200", "MA150 trên MA200", "MA200 đi lên ≥ 1 tháng", "MA50 trên MA150 & MA200",
+        "Giá trên MA50", "Cao hơn đáy 52 tuần ≥ 30%", "Cách đỉnh 52 tuần ≤ 25%", "Sức mạnh giá (RS) ≥ 70"]
+
+
+def sepa_raw(c):
+    """7 tiêu chí đầu (tính trên giá đóng cửa) + điểm RS thô kiểu IBD. c: chuỗi giá đã bỏ NaN."""
+    if len(c) < 253:
+        return None
+    ma50, ma150, ma200 = (c.rolling(n).mean() for n in (50, 150, 200))
+    last, m50, m150, m200, m200_prev = c.iloc[-1], ma50.iloc[-1], ma150.iloc[-1], ma200.iloc[-1], ma200.iloc[-23]
+    w = c.iloc[-252:]
+    low52, high52 = w.min(), w.max()
+    flags = [last > m150 and last > m200, m150 > m200, m200 > m200_prev, m50 > m150 and m50 > m200,
+             last > m50, last >= low52 * 1.30, last >= high52 * 0.75]
+    roc = lambda n: c.iloc[-1] / c.iloc[-1 - n] - 1  # noqa: E731
+    rs_raw = 2 * roc(63) + roc(126) + roc(189) + roc(252)   # quý gần nhất nặng gấp đôi
+    info = {"ma150": r_(m150), "ma200": r_(m200), "ma200Up": round(float(m200 / m200_prev - 1), 4),
+            "low52": r_(low52), "high52": r_(high52), "fromLow": round(float(last / low52 - 1), 4),
+            "fromHigh": round(float(last / high52 - 1), 4)}
+    return [int(bool(f)) for f in flags], float(rs_raw), info
+
+
+def add_sepa(stats, raws):
+    """Xếp hạng RS 1–99 trong cùng thị trường rồi gắn đủ 8 tiêu chí vào từng mã."""
+    if not raws:
+        return
+    big = len(raws) >= 10
+    vals = sorted(v[1] for v in raws.values())
+    import bisect
+    for t, (flags, rs_raw, info) in raws.items():
+        if big:
+            rating = int(round(1 + 98 * bisect.bisect_left(vals, rs_raw) / max(len(vals) - 1, 1)))
+            f8 = rating >= 70
+        else:                      # Vàng & BTC: không đủ mã để xếp hạng, dùng "RS thô dương"
+            rating, f8 = None, rs_raw > 0
+        stats[t]["sp"] = flags + [int(f8)]
+        stats[t]["rs"] = rating
+        stats[t]["spx"] = info
+
+
 def pct_rank(values):
     """Thứ hạng phần trăm 0..1 của mỗi giá trị trong danh sách (None -> 0)."""
     vals = sorted(v for v in values if v is not None)
@@ -278,7 +319,7 @@ def build_market(key, cfg, fetch=download_ohlcv):
     closes = closes.loc[:, ~closes.columns.duplicated()]
     latest = closes.dropna(how="all").index.max()
 
-    stats, rankings, keep = {}, {}, set()
+    stats, rankings, keep, sepa_raws = {}, {}, set(), {}
     for t in names:
         if t not in closes:
             continue
@@ -290,6 +331,9 @@ def build_market(key, cfg, fetch=download_ohlcv):
         for p, m in PERIODS.items():
             res = period_return(s, m)
             row[p] = r(res[0]) if res else None
+        sr = sepa_raw(s)
+        if sr:
+            sepa_raws[t] = sr
         # bộ lọc kỹ thuật
         cols = [ohlcv[f][t] if t in ohlcv[f] else None for f in FIELDS]
         if all(x is not None for x in cols):
@@ -301,6 +345,7 @@ def build_market(key, cfg, fetch=download_ohlcv):
                     row["s"] = res[1]["stage"]
         stats[t] = row
     add_scores(stats)
+    add_sepa(stats, sepa_raws)
     for p in PERIODS:
         ranked = sorted((x for x in stats.values() if x[p] is not None), key=lambda x: x[p], reverse=True)
         rankings[p] = [x["t"] for x in ranked[:TOP_N]]
@@ -315,7 +360,10 @@ def build_market(key, cfg, fetch=download_ohlcv):
     stage_counts = {k: sum(1 for x in staged if x["s"] == k) for k in STAGES}
     # biểu đồ chi tiết: các mã của bộ lọc 6 điều kiện + tối đa 120 mã có giai đoạn
     by_score = [x["t"] for x in sorted((x for x in stats.values() if "sc" in x), key=lambda x: -x["sc"])]
-    detail_keep = list(dict.fromkeys(by_score[:40] + screen_keep + [x["t"] for x in staged]))[:120]
+    sepa_all = sorted((x for x in stats.values() if "sp" in x and sum(x["sp"]) >= 7),
+                      key=lambda x: (-sum(x["sp"]), -(x["rs"] or 0)))
+    sepa_pass = [x["t"] for x in sepa_all if sum(x["sp"]) == 8]
+    detail_keep = list(dict.fromkeys(by_score[:40] + sepa_pass[:40] + screen_keep + [x["t"] for x in staged]))[:150]
     top_scored = set(by_score[:100])
     keep.update(detail_keep)
     staged_light = {x["t"] for x in staged} - set(detail_keep)
@@ -338,11 +386,11 @@ def build_market(key, cfg, fetch=download_ohlcv):
     for t in detail_keep:
         c = closes[t].reindex(full_index)
         cc = c.dropna()
-        m = {n: cc.rolling(n).mean().reindex(full_index).iloc[-150:] for n in (20, 50, 200)}
+        m = {n: cc.rolling(n).mean().reindex(full_index).iloc[-150:] for n in (20, 50, 150, 200)}
         rr = rsi(cc).reindex(full_index).iloc[-150:]
         vv = ohlcv["Volume"][t].reindex(full_index).iloc[-150:]
         detail[t] = {
-            "ma20": [r(x, 4) for x in m[20].tolist()], "ma50": [r(x, 4) for x in m[50].tolist()],
+            "ma20": [r(x, 4) for x in m[20].tolist()], "ma50": [r(x, 4) for x in m[50].tolist()], "ma150": [r(x, 4) for x in m[150].tolist()],
             "ma200": [r(x, 4) for x in m[200].tolist()],
             "rsi": [r(x, 1) for x in rr.tolist()],
             "vol": [None if pd.isna(x) else int(x) for x in vv.tolist()],
@@ -352,7 +400,8 @@ def build_market(key, cfg, fetch=download_ohlcv):
         "label": cfg["label"], "universe": cfg["universe"], "currency": cfg["currency"],
         "asOf": latest.strftime("%Y-%m-%d"), "count": len(stats),
         "updated": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-        "stocks": {t: stats[t] for t in (keep | staged_light | top_scored) if t in stats},
+        "stocks": {t: stats[t] for t in (keep | staged_light | top_scored | {x["t"] for x in sepa_all}) if t in stats},
+        "sepa": len(sepa_pass),
         "stages": stage_counts,
         "rankings": rankings, "benchmark": bench,
         "dates": dates, "series": series, "detail": detail,
@@ -401,11 +450,12 @@ def main(fetch=download_ohlcv, out_dir=DATA_DIR, only=None):
         if not f.exists():
             continue
         m = json.loads(f.read_text(encoding="utf-8"))
-        index["markets"][key] = {k: m.get(k) for k in ("label", "universe", "currency", "asOf", "updated", "count", "stages")}
+        index["markets"][key] = {k: m.get(k) for k in ("label", "universe", "currency", "asOf", "updated", "count", "stages", "sepa")}
         for t, x in m["stocks"].items():
             if x.get("s") or x.get("sc") is not None:
                 items.append({"t": t, "n": x["n"], "m": key, "p": x["p"], "d": x.get("d"), "s": x.get("s"),
-                              "f": x.get("f"), "3m": x.get("3m"), "6m": x.get("6m"), "sc": x.get("sc")})
+                              "f": x.get("f"), "3m": x.get("3m"), "6m": x.get("6m"), "sc": x.get("sc"),
+                              "sp": sum(x["sp"]) if x.get("sp") else None, "rs": x.get("rs")})
     if not index["markets"]:
         sys.exit("Không thị trường nào có dữ liệu")
     (out_dir / "index.json").write_text(json.dumps(index, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
