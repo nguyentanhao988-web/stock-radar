@@ -3,7 +3,10 @@ name: Cập nhật dữ liệu cổ phiếu
 on:
   schedule:
     # Mỗi 30 phút trong giờ giao dịch (giờ UTC); script tự chọn thị trường đang mở
-    - cron: "*/30 0-21 * * 1-5"
+    - cron: "*/30 0-8 * * 1-5"
+    - cron: "*/30 13-21 * * 1-5"
+    # Cuối tuần: cập nhật Bitcoin 3 tiếng/lần
+    - cron: "20 */3 * * 0,6"
     # 22:40 UTC = 7:40 sáng giờ Nhật: chốt giá đóng cửa cả 3 thị trường
     - cron: "40 22 * * 1-5"
   workflow_dispatch:   # cho phép bấm "Run workflow" để chạy ngay

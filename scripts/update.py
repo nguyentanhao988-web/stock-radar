@@ -54,11 +54,8 @@ MARKETS = {
     "us": {"label": "Mỹ", "universe": "S&P 500", "currency": "USD", "benchmark": ("^GSPC", "S&P 500"), "loader": load_us_universe},
     "jp": {"label": "Nhật", "universe": "75 mã vốn hóa lớn", "currency": "JPY", "benchmark": ("^N225", "Nikkei 225"), "loader": lambda: load_csv("tickers_jp.csv")},
     "vn": {"label": "Việt Nam", "universe": "50 mã HOSE lớn", "currency": "VND", "benchmark": ("^VNINDEX.VN", "VN-Index"), "loader": lambda: load_csv("tickers_vn.csv")},
-    "eu": {"label": "Châu Âu", "universe": "59 mã lớn", "currency": "", "benchmark": ("^STOXX50E", "Euro Stoxx 50"), "loader": lambda: load_csv("tickers_eu.csv")},
-    "kr": {"label": "Hàn Quốc", "universe": "35 mã lớn", "currency": "KRW", "benchmark": ("^KS11", "KOSPI"), "loader": lambda: load_csv("tickers_kr.csv")},
-    "tw": {"label": "Đài Loan", "universe": "30 mã lớn", "currency": "TWD", "benchmark": ("^TWII", "TAIEX"), "loader": lambda: load_csv("tickers_tw.csv")},
-    "hk": {"label": "Hồng Kông", "universe": "39 mã lớn", "currency": "HKD", "benchmark": ("^HSI", "Hang Seng"), "loader": lambda: load_csv("tickers_hk.csv")},
-    "in": {"label": "Ấn Độ", "universe": "40 mã lớn", "currency": "INR", "benchmark": ("^NSEI", "Nifty 50"), "loader": lambda: load_csv("tickers_in.csv")},
+    "gb": {"label": "Vàng & BTC", "universe": "Vàng và Bitcoin", "currency": "USD", "benchmark": None,
+           "loader": lambda: [("GC=F", "Vàng (USD/oz)"), ("BTC-USD", "Bitcoin")]},
 }
 
 
@@ -188,6 +185,61 @@ def screen(o, h, l, c, v, ret3, ret6):
     return [int(f[k]) for k in CRITERIA], info
 
 
+def pct_rank(values):
+    """Thứ hạng phần trăm 0..1 của mỗi giá trị trong danh sách (None -> 0)."""
+    vals = sorted(v for v in values if v is not None)
+    n = len(vals)
+    def f(v):
+        if v is None or n < 2:
+            return 0.5 if v is not None else 0.0
+        import bisect
+        return bisect.bisect_left(vals, v) / (n - 1)
+    return f
+
+
+def add_scores(stats):
+    """Điểm đáng mua 0–100 (row['sc']) và điểm từng phần (row['sb'])."""
+    rows = [x for x in stats.values() if "x" in x]
+    if len(rows) >= 10:   # so với cả thị trường
+        r3, r6 = pct_rank([x["3m"] for x in rows]), pct_rank([x["6m"] for x in rows])
+    else:                 # thị trường ít tài sản (Vàng & BTC): chấm theo mức tăng tuyệt đối
+        clamp = lambda v: max(0.0, min(1.0, v))
+        r3 = lambda v: 0.0 if v is None else clamp((v + 0.05) / 0.30)
+        r6 = lambda v: 0.0 if v is None else clamp((v + 0.10) / 0.50)
+    for x in rows:
+        i, f = x["x"], dict(zip(CRITERIA, x["f"]))
+        p, m20, m50, m200 = x["p"], i["ma20"], i["ma50"], i["ma200"]
+        # 1. Xu hướng (30): trên MA200, trên MA50, MA50>MA200, sức mạnh 6 tháng
+        trend = 10 * (p > m200) + 5 * (p > m50) + 5 * (m50 > m200) + 10 * r6(x["6m"])
+        # 2. Động lượng 3 tháng so với cả thị trường (15)
+        mom = 15 * r3(x["3m"])
+        # 3. Vị trí so với hỗ trợ MA20/MA50 (20): càng gần (−1,5%..+3%) càng tốt
+        dists = [p / m - 1 for m in (m20, m50) if m and p >= m * 0.985]
+        d = min(dists) if dists else None
+        if d is None:
+            pull = 0
+        elif d <= 0.03:
+            pull = 20
+        else:
+            pull = max(0.0, 20 - (d - 0.03) * 250)
+        # 4. Khối lượng cạn khi chỉnh (10)
+        vr = i["volRatio"]
+        vol = 3 if vr is None else max(0.0, min(10.0, (1.1 - vr) / 0.4 * 10))
+        # 5. RSI (15): vùng 40–60 đẹp nhất, quá mua thì trừ, đang hồi từ vùng yếu thì cộng
+        rv = i["rsi"]
+        rs = 10 if 40 <= rv <= 60 else 6 if 60 < rv <= 70 else 5 if 30 <= rv < 40 else 2 if rv < 30 else 0
+        rs += 5 * f["rsi"]
+        # 6. Nến xác nhận đảo chiều (10)
+        rev = 10 * f["reversal"]
+        total = trend + mom + pull + vol + rs + rev
+        if i["stage"] == "invalid":
+            total = min(total, 25)
+        elif p < m200:
+            total = min(total, 40)
+        x["sc"] = int(round(total))
+        x["sb"] = [round(v) for v in (trend, mom, pull, vol, rs, rev)]
+
+
 def r_(x):
     return None if x is None or pd.isna(x) else round(float(x), 4)
 
@@ -218,8 +270,8 @@ def r(x, nd=4):
 def build_market(key, cfg, fetch=download_ohlcv):
     universe = cfg["loader"]()
     names = dict(universe)
-    bench_t, bench_name = cfg["benchmark"]
-    ohlcv = fetch([t for t, _ in universe] + [bench_t])
+    bench_t, bench_name = cfg["benchmark"] or ("", "")
+    ohlcv = fetch([t for t, _ in universe] + ([bench_t] if bench_t else []))
     closes = ohlcv["Close"]
     if closes.empty:
         raise RuntimeError(f"Không có dữ liệu cho {key}")
@@ -248,6 +300,7 @@ def build_market(key, cfg, fetch=download_ohlcv):
                 if res[1]["stage"]:
                     row["s"] = res[1]["stage"]
         stats[t] = row
+    add_scores(stats)
     for p in PERIODS:
         ranked = sorted((x for x in stats.values() if x[p] is not None), key=lambda x: x[p], reverse=True)
         rankings[p] = [x["t"] for x in ranked[:TOP_N]]
@@ -261,12 +314,14 @@ def build_market(key, cfg, fetch=download_ohlcv):
                     key=lambda x: (order[x["s"]], -(x["3m"] or -9)))
     stage_counts = {k: sum(1 for x in staged if x["s"] == k) for k in STAGES}
     # biểu đồ chi tiết: các mã của bộ lọc 6 điều kiện + tối đa 120 mã có giai đoạn
-    detail_keep = list(dict.fromkeys(screen_keep + [x["t"] for x in staged]))[:120]
+    by_score = [x["t"] for x in sorted((x for x in stats.values() if "sc" in x), key=lambda x: -x["sc"])]
+    detail_keep = list(dict.fromkeys(by_score[:40] + screen_keep + [x["t"] for x in staged]))[:120]
+    top_scored = set(by_score[:100])
     keep.update(detail_keep)
     staged_light = {x["t"] for x in staged} - set(detail_keep)
 
     bench = None
-    if bench_t in closes and closes[bench_t].notna().sum() > 5:
+    if bench_t and bench_t in closes and closes[bench_t].notna().sum() > 5:
         keep.add(bench_t)
         bench = {"t": bench_t, "n": bench_name}
         for p, m in PERIODS.items():
@@ -297,7 +352,7 @@ def build_market(key, cfg, fetch=download_ohlcv):
         "label": cfg["label"], "universe": cfg["universe"], "currency": cfg["currency"],
         "asOf": latest.strftime("%Y-%m-%d"), "count": len(stats),
         "updated": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-        "stocks": {t: stats[t] for t in (keep | staged_light) if t in stats},
+        "stocks": {t: stats[t] for t in (keep | staged_light | top_scored) if t in stats},
         "stages": stage_counts,
         "rankings": rankings, "benchmark": bench,
         "dates": dates, "series": series, "detail": detail,
@@ -306,8 +361,7 @@ def build_market(key, cfg, fetch=download_ohlcv):
 
 
 # Giờ mở cửa xấp xỉ theo UTC (dư một chút cho giờ mùa hè/đông và giá đóng cửa)
-OPEN_HOURS_UTC = {"jp": range(0, 7), "vn": range(2, 9), "us": range(13, 22), "eu": range(7, 17),
-                  "kr": range(0, 7), "tw": range(1, 6), "hk": range(1, 9), "in": range(3, 11)}
+OPEN_HOURS_UTC = {"jp": range(0, 7), "vn": range(2, 9), "us": range(13, 22), "gb": range(0, 24)}
 
 
 def markets_to_update(argv):
@@ -316,7 +370,7 @@ def markets_to_update(argv):
         return list(MARKETS)
     now = datetime.now(timezone.utc)
     if now.weekday() >= 5:
-        return []
+        return ["gb"]          # cuối tuần chỉ Bitcoin còn giao dịch
     return [k for k, hrs in OPEN_HOURS_UTC.items() if now.hour in hrs]
 
 
@@ -349,9 +403,9 @@ def main(fetch=download_ohlcv, out_dir=DATA_DIR, only=None):
         m = json.loads(f.read_text(encoding="utf-8"))
         index["markets"][key] = {k: m.get(k) for k in ("label", "universe", "currency", "asOf", "updated", "count", "stages")}
         for t, x in m["stocks"].items():
-            if x.get("s"):
-                items.append({"t": t, "n": x["n"], "m": key, "p": x["p"], "d": x.get("d"), "s": x["s"],
-                              "f": x.get("f"), "3m": x.get("3m"), "6m": x.get("6m")})
+            if x.get("s") or x.get("sc") is not None:
+                items.append({"t": t, "n": x["n"], "m": key, "p": x["p"], "d": x.get("d"), "s": x.get("s"),
+                              "f": x.get("f"), "3m": x.get("3m"), "6m": x.get("6m"), "sc": x.get("sc")})
     if not index["markets"]:
         sys.exit("Không thị trường nào có dữ liệu")
     (out_dir / "index.json").write_text(json.dumps(index, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
