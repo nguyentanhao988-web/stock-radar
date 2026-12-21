@@ -62,7 +62,7 @@ MARKETS = {
 FIELDS = ["Open", "High", "Low", "Close", "Volume"]
 
 
-def download_ohlcv(tickers):
+def download_ohlcv(tickers, period="18mo"):
     """Giá mở/cao/thấp/đóng cửa đã điều chỉnh và khối lượng, 18 tháng (đủ cho MA200 trên cả biểu đồ).
     Trả về dict: tên trường -> DataFrame (mỗi cột là một mã)."""
     import yfinance as yf
@@ -71,7 +71,7 @@ def download_ohlcv(tickers):
         chunk = tickers[i:i + 100]
         for attempt in range(3):
             try:
-                df = yf.download(chunk, period="18mo", interval="1d", auto_adjust=True,
+                df = yf.download(chunk, period=period, interval="1d", auto_adjust=True,
                                  progress=False, threads=True, group_by="column")
                 for f in FIELDS:
                     if isinstance(df.columns, pd.MultiIndex):

@@ -1,0 +1,36 @@
+name: Kiểm chứng điểm mua (backtest)
+
+on:
+  schedule:
+    # Chủ nhật 01:10 UTC = 10:10 sáng Chủ nhật giờ Nhật
+    - cron: "10 1 * * 0"
+  workflow_dispatch:   # bấm "Run workflow" để chạy ngay
+
+concurrency:
+  group: update-data
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  backtest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Cài thư viện
+        run: pip install yfinance pandas numpy lxml requests
+      - name: Chạy backtest 5 năm
+        run: python scripts/backtest.py
+      - name: Lưu kết quả
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898692+github-actions[bot]@users.noreply.github.com"
+          git add data/backtest.json
+          git diff --staged --quiet || git commit -m "Cập nhật kiểm chứng $(date -u +%Y-%m-%d)"
+          git pull --rebase -q || true
+          git push
