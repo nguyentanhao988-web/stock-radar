@@ -892,7 +892,7 @@ const CH={};let lw=null,cvCur=null;
 const TFS=[["2w","2 tuần",10],["1m","1 tháng",21],["3m","3 tháng",63],["6m","6 tháng",126],["1y","1 năm",252],["5y","5 năm",0]];
 function loadChart(t){if(CH[t])return Promise.resolve(CH[t]);
   if(window.__DATA__&&window.__DATA__.charts)return Promise.resolve(CH[t]=window.__DATA__.charts[t]||null);
-  return fetch(CHART_URL(t)+"?"+Math.floor(Date.now()/300000)).then(r=>r.ok?r.json():null).then(d=>CH[t]=d).catch(()=>null)}
+  return fetch(CHART_URL(t)+"?v="+encodeURIComponent((IDX&&IDX.generated||"")+Math.floor(Date.now()/600000)),{cache:"no-store"}).then(r=>r.ok?r.json():null).then(d=>CH[t]=d).catch(()=>null)}
 function sma(a,n){const o=new Array(a.length).fill(null);let s=0;for(let i=0;i<a.length;i++){s+=a[i];if(i>=n)s-=a[i-n];if(i>=n-1)o[i]=s/n}return o}
 // Nền giá biên độ < 10%: đoạn dài nhất kết thúc hôm nay có (cao nhất − thấp nhất)/cao nhất < 10%, tối thiểu 10 phiên
 function tightBase(h,l){const n=h.length;let best=0,hi=-Infinity,lo=Infinity;
