@@ -1004,8 +1004,9 @@ function paintCv(c,cur){
   const B10=findBases(H,L_,from,0.10,weekly?5:10),B3=findBases(H,L_,from,0.03,weekly?3:5);
   const seg2=(b,col,w,st)=>{const dd=D_.slice(b.s,b.e+1);if(dd.length<2)return;
     for(const v of [b.top,b.bot]){const ls=lw.addLineSeries({color:col,lineWidth:w,lineStyle:st,priceLineVisible:false,lastValueVisible:false,crosshairMarkerVisible:false});ls.setData(dd.map(d=>({time:d,value:v})))}};
-  for(const b of B10){seg2(b,"rgba(31,111,235,.85)",2,2);marks.push({time:D_[b.s],position:"aboveBar",color:"#1f6feb",shape:"arrowDown",text:`Nền ${(b.range*100).toFixed(1)}%`})}
-  for(const b of B3){seg2(b,"#9333ea",3,0);marks.push({time:D_[b.s],position:"belowBar",color:"#9333ea",shape:"arrowUp",text:`Siết ${(b.range*100).toFixed(1)}%`})}
+  // chỉ ghi chữ cho 5 nền gần nhất mỗi loại để biểu đồ đỡ rối
+  B10.forEach((b,k)=>{seg2(b,"rgba(31,111,235,.85)",2,2);marks.push({time:D_[b.s],position:"aboveBar",color:"#1f6feb",shape:"arrowDown",text:k>=B10.length-5?`Nền ${(b.range*100).toFixed(1)}%`:""})});
+  B3.forEach((b,k)=>{seg2(b,"#9333ea",3,0);marks.push({time:D_[b.s],position:"belowBar",color:"#9333ea",shape:"arrowUp",text:k>=B3.length-5?`Siết ${(b.range*100).toFixed(1)}%`:""})});
   // nhịp co hẹp trong nền hiện tại (khung ngày)
   let B=null;
   if(!weekly){B=tightBase(c.h,c.l);
