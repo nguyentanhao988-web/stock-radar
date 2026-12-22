@@ -49,3 +49,18 @@ jobs:
             git rebase --abort 2>/dev/null || true
             sleep 5
           done
+      - name: Đẩy biểu đồ nến lên nhánh charts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ -d charts_out ] && [ -n "$(ls -A charts_out)" ]; then
+            mkdir -p /tmp/cw/c
+            if git fetch -q --depth=1 origin charts 2>/dev/null; then git archive FETCH_HEAD | tar -x -C /tmp/cw; fi
+            cp charts_out/*.json /tmp/cw/c/
+            cd /tmp/cw
+            git init -q -b charts
+            git add -A
+            git -c user.name="github-actions[bot]" -c user.email="41898692+github-actions[bot]@users.noreply.github.com" commit -qm "Biểu đồ nến $(date -u +%Y-%m-%d_%H%M)"
+            git push -q -f "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}.git" charts
+            echo "Đã đẩy $(ls c | wc -l) file nến"
+          fi

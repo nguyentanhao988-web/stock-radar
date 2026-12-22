@@ -67,7 +67,7 @@ MARKETS = {
 FIELDS = ["Open", "High", "Low", "Close", "Volume"]
 
 
-def download_ohlcv(tickers, period="18mo"):
+def download_ohlcv(tickers, period="5y"):
     """Giá mở/cao/thấp/đóng cửa đã điều chỉnh và khối lượng, 18 tháng (đủ cho MA200 trên cả biểu đồ).
     Trả về dict: tên trường -> DataFrame (mỗi cột là một mã)."""
     import yfinance as yf
@@ -319,6 +319,10 @@ def build_market(key, cfg, fetch=download_ohlcv):
     bench_t, bench_name = cfg["benchmark"] or ("", "")
     ohlcv = fetch([t for t, _ in universe] + ([bench_t] if bench_t else []))
     closes = ohlcv["Close"]
+    try:
+        print(f"{key}: ghi {write_charts(ohlcv, [t for t, _ in universe])} file nến")
+    except Exception as e:  # noqa: BLE001
+        print(f"{key}: lỗi ghi file nến {e}", file=sys.stderr)
     if closes.empty:
         raise RuntimeError(f"Không có dữ liệu cho {key}")
     closes = closes.loc[:, ~closes.columns.duplicated()]
@@ -430,7 +434,7 @@ def build_market(key, cfg, fetch=download_ohlcv):
     series = {t: [r(v, 4) for v in sub[t].tolist()] for t in sub.columns}
     # chi tiết cho biểu đồ lọc: MA20/50/200, khối lượng, RSI (150 phiên gần nhất)
     detail = {}
-    for t in detail_keep:
+    for t in []:  # biểu đồ chi tiết giờ lấy từ file nến ở nhánh charts
         c = closes[t].reindex(full_index)
         cc = c.dropna()
         m = {n: cc.rolling(n).mean().reindex(full_index).iloc[-150:] for n in (20, 50, 150, 200)}
@@ -493,6 +497,35 @@ def markets_to_update(argv):
 
 
 DATA_DIR = ROOT / "data"
+CHART_DIR = ROOT / "charts_out"
+
+
+def g6(x):
+    return None if x is None or pd.isna(x) else float(f"{float(x):.6g}")
+
+
+def write_charts(ohlcv, tickers):
+    """Mỗi mã một file nến: ~320 phiên ngày gần nhất + nến tuần 5 năm (cho biểu đồ nến trên trang)."""
+    CHART_DIR.mkdir(parents=True, exist_ok=True)
+    n = 0
+    for t in tickers:
+        if t not in ohlcv["Close"]:
+            continue
+        df = pd.concat([ohlcv[f][t] for f in FIELDS], axis=1, keys=FIELDS).dropna(subset=["Open", "High", "Low", "Close"])
+        if len(df) < 20:
+            continue
+        d = df.iloc[-320:]
+        w = df.resample("W-FRI").agg({"Open": "first", "High": "max", "Low": "min", "Close": "last", "Volume": "sum"}).dropna().iloc[-262:]
+        out = {"t": t,
+               "d": [x.strftime("%Y-%m-%d") for x in d.index],
+               "o": [g6(x) for x in d.Open], "h": [g6(x) for x in d.High], "l": [g6(x) for x in d.Low],
+               "c": [g6(x) for x in d.Close], "v": [0 if pd.isna(x) else int(x) for x in d.Volume],
+               "wd": [x.strftime("%Y-%m-%d") for x in w.index],
+               "wo": [g6(x) for x in w.Open], "wh": [g6(x) for x in w.High], "wl": [g6(x) for x in w.Low],
+               "wc": [g6(x) for x in w.Close], "wv": [0 if pd.isna(x) else int(x) for x in w.Volume]}
+        (CHART_DIR / f"{t}.json").write_text(json.dumps(out, separators=(",", ":")), encoding="utf-8")
+        n += 1
+    return n
 
 
 def main(fetch=download_ohlcv, out_dir=DATA_DIR, only=None):
