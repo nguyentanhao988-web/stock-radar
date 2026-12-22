@@ -497,7 +497,7 @@ def build_market(key, cfg, fetch=download_ohlcv):
             "avg": round(float(np.nanmean([x["d"] for x in stats.values() if x.get("d") is not None])), 4) if stats else None,
         },
         "quotes": [{"t": t, "n": x["n"], "p": x["p"], "d": x.get("d"), "1m": x.get("1m"), "3m": x.get("3m"),
-                    "rs": x.get("rs"), "sc": x.get("sc"), "s": x.get("s"), "v": x.get("v"), "ct": x.get("ct"), "r10": x.get("r10"), "vd": x.get("vd"),
+                    "rs": x.get("rs"), "sc": x.get("sc"), "s": x.get("s"), "v": x.get("v"), "ct": x.get("ct"), "r10": x.get("r10"), "vd": x.get("vd"), "sp": int(sum(x["sp"])) if x.get("sp") else None,
                     "up": x["f"][0] if x.get("f") else None,
                     "g": x["rsd"]["sc"] if x.get("rsd") else None, "dc": x["rsd"]["dc"] if x.get("rsd") else None}
                    for t, x in stats.items()],

@@ -307,7 +307,10 @@ table.bt th{font-size:12px;color:var(--mute);font-weight:600}
 .tag.kl-hi{color:#0a8a4a;border-color:#0a8a4a;font-weight:600}.tag.kl-lo{color:#64748b;border-style:dashed}
 #lwc{position:relative}
 #cvTip{position:absolute;left:8px;top:6px;z-index:3;pointer-events:none;font-size:12px;line-height:1.35;background:color-mix(in srgb,var(--panel) 88%,transparent);border:1px solid var(--line);border-radius:8px;padding:4px 8px;max-width:calc(100% - 80px)}
-#cvTip b{font-size:13px}
+#cvTip b{font-size:15px}
+#cvTool{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:8px 0 0}#cvInfo{font-size:13px;color:var(--muted,#5a6470);flex:1;min-width:200px}
+#cvMeasure.on{background:#0ea5e9;color:#fff;border-color:#0ea5e9}
+#cvMeas{position:absolute;left:8px;top:40px;z-index:3;pointer-events:none;font-size:13px;font-weight:700;background:#0ea5e9;color:#fff;border-radius:8px;padding:4px 8px;max-width:calc(100% - 80px)}#cvMeas[hidden]{display:none}
 #cvStarTop{min-height:40px;border:0;border-radius:10px;background:#2a2f34;color:#fff;font-size:14px;font-weight:700;padding:0 10px;white-space:nowrap}
 #cvStarTop.on{background:#d97706}
 </style>
@@ -316,6 +319,7 @@ table.bt th{font-size:12px;color:var(--mute);font-weight:600}
   <div class="wrap">
     <div class="seg" id="tf" role="group" aria-label="Khung thời gian"></div>
     <div id="lwc"></div>
+    <div id="cvTool"><button id="cvMeasure" type="button" class="btn2">📏 Đo % giá</button><span id="cvInfo"></span></div>
     <div id="cvLeg"></div>
     <div id="cvBase"></div>
     <div id="cvBody"></div>
@@ -384,7 +388,7 @@ function drawChart(){
   const labels=m.dates.slice(b);
   const dark=matchMedia("(prefers-color-scheme: dark)").matches&&document.documentElement.dataset.theme!=="light"||document.documentElement.dataset.theme==="dark";
   const grid=dark?"#2d3338":"#e3e7eb",tick=dark?"#9aa4ad":"#5a6470";
-  $("chips").innerHTML=ds.map(d=>`<span class="chip"><i style="background:${d.borderColor}"></i>${esc(d.label)}</span>`).join("");
+  $("chips").innerHTML=ds.map((d,i)=>i<sel.length?`<button type="button" class="chip chipgo" data-t="${esc(sel[i])}"><i style="background:${d.borderColor}"></i><b>${esc(d.label)}</b>&nbsp;${esc(m.stocks[sel[i]]?.n||"")} ›</button>`:`<span class="chip"><i style="background:${d.borderColor}"></i>${esc(d.label)}</span>`).join("")+(sel.length?`<span class="hint" style="width:100%;margin:2px 0 0">Chạm tên công ty để mở biểu đồ nến.</span>`:"");
   if(typeof Chart==="undefined"){$("chartBox").textContent="Không tải được thư viện biểu đồ.";return}
   const cfg={type:"line",data:{labels,datasets:ds},options:{responsive:true,maintainAspectRatio:false,animation:false,interaction:{mode:"index",intersect:false},
     plugins:{legend:{display:false},tooltip:{itemSort:(a,b)=>b.parsed.y-a.parsed.y,callbacks:{label:c=>` ${c.dataset.label}: ${c.parsed.y>0?"+":""}${c.parsed.y.toFixed(1)}%`}}},
@@ -399,9 +403,9 @@ function load(k){
 function render(){
   if(state.mk==="all"&&state.mode==="top")state.mk="us";
   if(state.mk!=="all"&&!IDX.markets[state.mk])state.mk=Object.keys(IDX.markets)[0];
-  if(!["today","cbct","watch","vcp","sepa","top"].includes(state.mode))state.mode="today";
+  if(!["today","cbct","watch","sepa","top"].includes(state.mode))state.mode="today";
   if(state.mk==="all")state.mk="us";
-  seg($("mode"),[["today","Hôm nay"],["cbct","CB + Co hẹp"],["watch","Theo dõi"],["vcp","VCP"],["sepa","SEPA"],["top","Tăng mạnh"]],"mode");
+  seg($("mode"),[["today","Hôm nay"],["cbct","CB + Co hẹp"],["watch","Theo dõi"],["sepa","SEPA"],["top","Tăng mạnh"]],"mode");
   $("viewTop").hidden=state.mode!=="top";$("viewScr").hidden=["top","bt","watch","today"].includes(state.mode);$("viewToday").hidden=state.mode!=="today";$("viewBt").hidden=state.mode!=="bt";$("viewWatch").hidden=state.mode!=="watch";$("mk").style.display=state.mode==="watch"?"none":"";$("pd").style.display=state.mode==="top"?"":"none";
   $("stgCard").hidden=state.mode!=="scr";$("viewScr").classList.toggle("score",["score","sepa","vcp","giam","cbct"].includes(state.mode));$("rsdCard").hidden=state.mode!=="giam";
   seg($("mk"),Object.entries(IDX.markets).map(([k,v])=>[k,v.label]),"mk");
@@ -639,18 +643,18 @@ function renderCbct(){
   if(!Q||!F){$("scrTitle").textContent="CB + Co hẹp";$("scrRows").innerHTML=`<li class="hint">Đang tải dữ liệu…</li>`;$("upd").textContent="Đang tải…";return}
   $("upd").textContent=`Giá cập nhật ${new Date(Q.generated||IDX.generated).toLocaleString("vi-VN",{dateStyle:"short",timeStyle:"short"})} (trễ ~15–20 phút)`;
   const mk=state.mk==="gb"?"us":state.mk;if(state.mk==="gb"){state.mk="us";seg($("mk"),Object.entries(IDX.markets).map(([k,v])=>[k,v.label]),"mk")}
-  const items=Q.q.filter(x=>x.m===mk&&x.ct!=null&&fGet(x.t)?.sc!=null).map(x=>({...x,cb:fGet(x.t).sc,tot:fGet(x.t).sc+x.ct}));
+  const pool=Q.q.filter(x=>x.m===mk&&x.ct!=null&&fGet(x.t)?.sc!=null),hasSp=pool.some(x=>x.sp!=null),items=pool.filter(x=>x.sp===8).map(x=>({...x,cb:fGet(x.t).sc,tot:fGet(x.t).sc+x.ct}));
   items.sort((a,b)=>b.tot-a.tot||b.ct-a.ct);
   const cur=IDX.markets[mk]?.currency,P=v=>v==null?"—":(v*100).toFixed(1)+"%";
-  $("scrTitle").textContent=`Cơ bản tốt + đang co hẹp · ${IDX.markets[mk].label} · top 15`;
+  $("scrTitle").textContent=`Đạt chuẩn Minervini (SEPA 8/8) · cơ bản tốt + co hẹp · ${IDX.markets[mk].label} · ${Math.min(15,items.length)}/${items.length} mã`;
   $("scrRows").innerHTML=items.length?items.slice(0,15).map((x,i)=>`<li><button class="row" data-t="${esc(x.t)}" data-m="${esc(x.m)}">
     <span class="rk">${i+1}</span><span class="tk">${esc(short(x.t))}<small>${esc(x.n)}</small>${cbTag(x.t)}
     <span class="px">${esc(price(x.p,cur))} <em class="${cls(x.d)}">${x.d==null?"":pct(x.d)+" 1 ngày"}</em></span>
-    <small style="white-space:normal"><span class="tag${x.r10<=0.03?" on":""}">Biên độ 10 phiên ${P(x.r10)}</span><span class="tag ${x.vd<1?"kl-lo":"kl-hi"}">KL 10 phiên ${x.vd.toFixed(2)}× TB</span>${x.up?`<span class="tag">Trên MA50 & MA200</span>`:`<span class="tag" style="color:var(--down)">Dưới MA50/MA200</span>`}</small></span>
+    <small style="white-space:normal"><span class="tag${x.r10<=0.03?" on":""}">Biên độ 10 phiên ${P(x.r10)}</span><span class="tag ${x.vd<1?"kl-lo":"kl-hi"}">KL 10 phiên ${x.vd.toFixed(2)}× TB</span><span class="tag on">SEPA 8/8</span></small></span>
     <span class="sc" style="color:${scC(x.tot/2)}">${x.tot}<small>/200 · CB ${x.cb} + Co hẹp ${x.ct}</small></span>
     <span class="bar"><span style="width:${x.tot/2}%;background:${scC(x.tot/2)}"></span></span></button></li>`).join("")
-    :`<li class="empty">Chưa có điểm co hẹp. Điểm sẽ có sau lần cập nhật dữ liệu tiếp theo (tối đa 15 phút trong giờ giao dịch), hoặc bấm "Cập nhật dữ liệu".</li>`;
-  $("scrNote").textContent="Tổng điểm = Cơ bản doanh nghiệp (0–100) + Co hẹp (0–100). Điểm co hẹp: biên độ giá 10 phiên gần nhất càng hẹp càng cao (≤ 3% đạt tối đa, 35 điểm), hẹp hơn nhiều so với 50 phiên (15), ba khúc 10 phiên hẹp dần (15), khối lượng 10 phiên gần nhất thấp hơn trung bình trước đó (25) và giảm dần qua từng khúc (10). Nên ưu tiên mã đang trên MA50 & MA200 — co hẹp trong xu hướng giảm thường không phải nền tích lũy tốt.";
+    :!hasSp?`<li class="empty">Đang chờ lần cập nhật dữ liệu tiếp theo để lọc theo chuẩn Minervini (tối đa 15 phút trong giờ giao dịch), hoặc bấm "Cập nhật dữ liệu".</li>`:pool.length?`<li class="empty">Hiện không có mã nào đạt đủ 8/8 tiêu chí SEPA ở thị trường này.</li>`:`<li class="empty">Chưa có điểm co hẹp. Điểm sẽ có sau lần cập nhật dữ liệu tiếp theo (tối đa 15 phút trong giờ giao dịch), hoặc bấm "Cập nhật dữ liệu".</li>`;
+  $("scrNote").textContent="Chỉ gồm mã đạt đủ 8 tiêu chí SEPA Trend Template của Mark Minervini (giá trên MA150 & MA200, MA150 trên MA200, MA200 đi lên ≥ 1 tháng, MA50 trên MA150 & MA200, giá trên MA50, cao hơn đáy 52 tuần ≥ 30%, cách đỉnh 52 tuần ≤ 25%, RS ≥ 70). Trong số đó xếp theo tổng điểm = Cơ bản doanh nghiệp (0–100, phần tăng trưởng doanh thu/lợi nhuận của SEPA) + Co hẹp (0–100, giống nền VCP). Điểm co hẹp: biên độ giá 10 phiên gần nhất càng hẹp càng cao (≤ 3% đạt tối đa, 35 điểm), hẹp hơn nhiều so với 50 phiên (15), ba khúc 10 phiên hẹp dần (15), khối lượng 10 phiên gần nhất thấp hơn trung bình trước đó (25) và giảm dần qua từng khúc (10).";
 }
 function renderWatch(){
   loadF();
@@ -875,6 +879,7 @@ $("rows").addEventListener("click",e=>{const b0=e.target.closest(".row");if(b0){
 });
 $("crit").addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;const i=+b.dataset.i,k=state.req.indexOf(i);
   if(k>=0)state.req.splice(k,1);else state.req.push(i);state.req.sort();save();render()});
+$("chips").addEventListener("click",e=>{const b=e.target.closest(".chipgo");if(b)openChart(b.dataset.t,state.mk)});
 $("scrRows").addEventListener("click",e=>{const b=e.target.closest(".row");if(!b)return;openChart(b.dataset.t,b.dataset.m)});
 $("detail").addEventListener("click",e=>{if(e.target.closest("#zoomBtn")){state.zoom=state.zoom===false;render();return}
   const b=e.target.closest("#starBtn");if(!b)return;
@@ -923,7 +928,7 @@ $("updClose").addEventListener("click",()=>{$("updPanel").hidden=true});
 
 // ================= Biểu đồ nến dùng chung =================
 const CHART_URL=t=>`https://raw.githubusercontent.com/${REPO}/charts/c/${encodeURIComponent(t)}.json`;
-const CH={};let lw=null,cvCur=null;
+const CH={};let lw=null,cvCur=null,measOn=false,cvMeasReset=()=>{};
 const TFS=[["2w","2 tuần",10],["1m","1 tháng",21],["3m","3 tháng",63],["6m","6 tháng",126],["1y","1 năm",252],["5y","5 năm",0]];
 function loadChart(t){if(CH[t])return Promise.resolve(CH[t]);
   if(window.__DATA__&&window.__DATA__.charts)return Promise.resolve(CH[t]=window.__DATA__.charts[t]||null);
@@ -955,10 +960,14 @@ function openChart(t,m){
   $("cv").scrollTop=0;starTop();drawCv();
 }
 function starTop(){if(!cvCur)return;const on=wLoad().some(w=>w.t===cvCur.t&&w.m===cvCur.m);$("cvStarTop").textContent=on?"★ Đang theo dõi":"☆ Theo dõi";$("cvStarTop").classList.toggle("on",on)}
-function closeChart(){$("cv").hidden=true;document.body.style.overflow="";cvCur=null;if(lw){lw.remove();lw=null}}
+function setMeas(on){measOn=on;$("cvMeasure").classList.toggle("on",on);$("cvMeasure").textContent=on?"✕ Tắt đo":"📏 Đo % giá";try{cvMeasReset()}catch(e){}
+  if(lw)lw.applyOptions({handleScroll:!on,handleScale:!on});
+  if(on)$("cvInfo").innerHTML=`<b style="color:#0ea5e9">Chạm điểm thứ nhất rồi điểm thứ hai trên biểu đồ để đo % thay đổi. Chạm tiếp để đo lại.</b>`}
+$("cvMeasure").addEventListener("click",()=>setMeas(!measOn));
+function closeChart(){setMeas(false);$("cv").hidden=true;document.body.style.overflow="";cvCur=null;if(lw){lw.remove();lw=null}}
 $("cvBack").addEventListener("click",()=>{if(location.hash==="#bieu-do")history.back();else closeChart()});
 addEventListener("hashchange",()=>{if(location.hash!=="#bieu-do"&&!$("cv").hidden)closeChart()});
-$("tf").addEventListener("click",e=>{const b=e.target.closest("button");if(!b||!cvCur)return;cvCur.tf=state.tf=b.dataset.k;save();drawCv()});
+$("tf").addEventListener("click",e=>{const b=e.target.closest("button");if(!b||!cvCur)return;setMeas(false);cvCur.tf=state.tf=b.dataset.k;save();drawCv()});
 function drawCv(){
   const {t,m}=cvCur,cur=IDX.markets[m]?.currency;loadF();if(!Q)loadQ();
   const q=Q&&qGet(t,m),mm=D.markets[m],st=mm&&mm.stocks[t]||null,P=v=>v==null?"—":(v>0?"+":"")+(v*100).toFixed(2)+"%";
@@ -984,7 +993,7 @@ function paintCv(c,cur){
   lw=LightweightCharts.createChart($("lwc"),{autoSize:true,layout:{background:{color:"transparent"},textColor:tick,fontFamily:"Inter,system-ui,sans-serif"},
     grid:{vertLines:{color:grid},horzLines:{color:grid}},rightPriceScale:{borderVisible:false,scaleMargins:{top:0.08,bottom:0.22}},
     timeScale:{borderVisible:false,rightOffset:3,fixLeftEdge:true,fixRightEdge:true},crosshair:{mode:0},
-    localization:{priceFormatter:v=>Number(v).toLocaleString("vi-VN",{maximumFractionDigits:cur==="VND"||cur==="KRW"?0:2}),dateFormat:"dd/MM/yyyy"},handleScroll:true,handleScale:true});
+    localization:{priceFormatter:v=>Number(v).toLocaleString("vi-VN",{maximumFractionDigits:cur==="VND"||cur==="KRW"?0:2}),dateFormat:"dd/MM/yyyy"},handleScroll:true,handleScale:true,watermark:{visible:true,text:short(cvCur.t),fontSize:64,fontFamily:"Inter Tight,Inter,sans-serif",fontStyle:"bold",color:dark?"rgba(255,255,255,.07)":"rgba(15,23,42,.07)",horzAlign:"center",vertAlign:"center"}});
   const cs=lw.addCandlestickSeries({upColor:"#0a8a4a",downColor:"#e8251a",borderUpColor:"#0a8a4a",borderDownColor:"#e8251a",wickUpColor:"#0a8a4a",wickDownColor:"#e8251a",priceLineVisible:false});
   const bars=[];for(let i=from;i<n;i++)if(O[i]!=null&&C[i]!=null)bars.push({time:D_[i],open:O[i],high:H[i],low:L_[i],close:C[i]});
   cs.setData(bars);
@@ -1027,13 +1036,32 @@ function paintCv(c,cur){
     const past=[...B10.filter(b=>b!==cur10).map(b=>({...b,k:"Nền"})),...B3.filter(b=>b!==cur3).map(b=>({...b,k:"Siết"}))].sort((x,y)=>y.e-x.e).slice(0,8);
     baseHtml=`<div class="card" style="padding:12px">${lines.join("<br>")}${past.length?`<div class="hint" style="margin:8px 0 0"><b>Các nền trong quá khứ (${tf[1]}):</b><br>${past.map(b=>`<span style="color:${b.k==="Siết"?"#9333ea":"#1f6feb"}">${b.k} ${(b.range*100).toFixed(1)}%</span> ${fd(D_[b.s])} → ${fd(D_[b.e])} (${b.e-b.s+1} ${unit})`).join("<br>")}</div>`:`<div class="hint" style="margin:8px 0 0">Không có nền nào khác trong khung ${tf[1]}.</div>`}
       <div class="hint" style="margin:6px 0 0">Nền = giá đi ngang với biên độ (cao nhất − thấp nhất) dưới 10% trong ≥ ${weekly?5:10} ${unit}. Siết chặt = biên độ dưới 3% trong ≥ ${weekly?3:5} ${unit}. Cột khối lượng đậm = cao hơn trung bình, nhạt = thấp hơn trung bình.</div></div>`}
-  // khung thông tin khi rê chuột / chạm
-  const tip=document.createElement("div");tip.id="cvTip";$("lwc").appendChild(tip);
+  // góc trên bên trái: chỉ mã và tên công ty
   const nm=(Q&&qGet(cvCur.t,cvCur.m)?.n)||(D.markets[cvCur.m]?.stocks[cvCur.t]?.n)||"",idx={};D_.forEach((d,i)=>idx[d]=i);
-  const showTip=i=>{const vr=VA[i]?V[i]/VA[i]:null,ch=i>0&&C[i-1]?C[i]/C[i-1]-1:null,f=v=>esc(price(v,cur).replace(/ [^ ]+$/,""));
-    tip.innerHTML=`<b>${esc(short(cvCur.t))}</b> · ${esc(nm)}<br>${fmtD(D_[i])}/${D_[i].slice(2,4)} · Mở ${f(O[i])} Cao ${f(H[i])} Thấp ${f(L_[i])} Đóng ${f(C[i])} <span class="${cls(ch)}">${ch==null?"":(ch>0?"+":"")+(ch*100).toFixed(2)+"%"}</span><br>KL ${(V[i]||0).toLocaleString("vi-VN")}${vr==null?"":` · <b style="color:${vr>=1?"#0a8a4a":"#64748b"}">${vr.toFixed(2)}× TB (${vr>=1?"trên":"dưới"} TB)</b>`}`};
-  showTip(n-1);
-  lw.subscribeCrosshairMove(p=>{const t_=p&&p.time;if(!t_){showTip(n-1);return}const k=typeof t_==="string"?t_:`${t_.year}-${String(t_.month).padStart(2,"0")}-${String(t_.day).padStart(2,"0")}`;if(idx[k]!=null)showTip(idx[k])});
+  const tip=document.createElement("div");tip.id="cvTip";tip.innerHTML=`<b>${esc(short(cvCur.t))}</b> · ${esc(nm)}`;$("lwc").appendChild(tip);
+  const mbox=document.createElement("div");mbox.id="cvMeas";mbox.hidden=true;$("lwc").appendChild(mbox);
+  const tkey=t_=>typeof t_==="string"?t_:`${t_.year}-${String(t_.month).padStart(2,"0")}-${String(t_.day).padStart(2,"0")}`;
+  const f=v=>esc(price(v,cur));
+  // thông tin nến dưới biểu đồ khi rê chuột / chạm
+  const showInfo=i=>{const vr=VA[i]?V[i]/VA[i]:null,ch=i>0&&C[i-1]?C[i]/C[i-1]-1:null;
+    $("cvInfo").innerHTML=`${fmtD(D_[i])}/${D_[i].slice(2,4)} · Mở ${f(O[i])} · Cao ${f(H[i])} · Thấp ${f(L_[i])} · Đóng ${f(C[i])} <span class="${cls(ch)}">${ch==null?"":(ch>0?"+":"")+(ch*100).toFixed(2)+"%"}</span> · KL ${(V[i]||0).toLocaleString("vi-VN")}${vr==null?"":` (<b style="color:${vr>=1?"#0a8a4a":"#64748b"}">${vr.toFixed(2)}× TB, ${vr>=1?"trên":"dưới"} TB</b>)`}`};
+  // công cụ đo % giữa 2 điểm
+  const mser=lw.addLineSeries({color:"#0ea5e9",lineWidth:2,priceLineVisible:false,lastValueVisible:false,crosshairMarkerVisible:false,pointMarkersVisible:true});
+  let MA=null,MB=null,lastPrev=-1,rafP=0;
+  const unit=weekly?"tuần":"phiên";
+  const drawM=(a,b)=>{if(!a){mser.setData([]);mbox.hidden=true;return}
+    if(!b||a.i===b.i){mser.setData([{time:D_[a.i],value:a.p}]);mbox.hidden=false;mbox.textContent=`Điểm 1: ${price(a.p,cur)} · chạm điểm thứ 2`;return}
+    const [x,y]=a.i<b.i?[a,b]:[b,a];mser.setData([{time:D_[x.i],value:x.p},{time:D_[y.i],value:y.p}]);
+    const ch=b.p/a.p-1,nb=Math.abs(b.i-a.i),days=Math.round(Math.abs(new Date(D_[b.i])-new Date(D_[a.i]))/864e5);
+    mbox.hidden=false;mbox.style.background=ch>=0?"#0a8a4a":"#e8251a";
+    mbox.textContent=`${ch>=0?"+":""}${(ch*100).toFixed(2)}% · ${price(a.p,cur)} → ${price(b.p,cur)} · ${nb} ${unit} (${days} ngày)`};
+  const pt=p=>{if(!p||!p.time||!p.point)return null;const i=idx[tkey(p.time)],pr=cs.coordinateToPrice(p.point.y);return i==null||pr==null?null:{i,p:pr}};
+  lw.subscribeClick(p=>{if(!measOn)return;const q=pt(p);if(!q)return;
+    lastPrev=-1;if(!MA||MB){MA=q;MB=null;drawM(MA,null)}else{MB=q;drawM(MA,MB)}});
+  showInfo(n-1);
+  lw.subscribeCrosshairMove(p=>{const t_=p&&p.time;if(!t_){showInfo(n-1);return}const i=idx[tkey(t_)];if(i!=null)showInfo(i);
+    if(measOn&&MA&&!MB){const q=pt(p);if(q){mbox.style.background="#0ea5e9";if(q.i!==lastPrev&&!rafP){lastPrev=q.i;rafP=requestAnimationFrame(()=>{rafP=0;if(!MA||MB)return;const [x,y]=MA.i<=q.i?[MA,q]:[q,MA];if(x.i!==y.i)mser.setData([{time:D_[x.i],value:x.p},{time:D_[y.i],value:y.p}])})}const ch=q.p/MA.p-1;mbox.hidden=false;mbox.textContent=`${ch>=0?"+":""}${(ch*100).toFixed(2)}% · chạm để chốt điểm 2`}}});
+  cvMeasReset=()=>{MA=MB=null;drawM(null)};
   $("cvLeg").innerHTML=leg.map(([c_,l])=>`<span class="chip"><i style="background:${c_}"></i>${esc(l)}</span>`).join("")+`<span class="chip">${weekly?"Nến tuần":"Nến ngày"}</span>`;
   $("cvBase").innerHTML=baseHtml;
   lw.timeScale().fitContent();
