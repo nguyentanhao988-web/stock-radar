@@ -320,6 +320,10 @@ table.bt th{font-size:12px;color:var(--mute);font-weight:600}
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
 <script src="https://unpkg.com/lightweight-charts@4.2.3/dist/lightweight-charts.standalone.production.js"></script>
 <script>
+window.addEventListener("error",e=>{const u=document.getElementById("upd");if(u)u.textContent="Lỗi trang: "+(e.message||"")+" @"+(e.lineno||"")});
+window.addEventListener("unhandledrejection",e=>{const u=document.getElementById("upd");if(u)u.textContent="Lỗi tải: "+((e.reason&&e.reason.message)||e.reason)});
+</script>
+<script>
 {
 const PERIODS=[["1m","1 tháng",1],["3m","3 tháng",3],["6m","6 tháng",6]];
 const COLORS=["#e8251a","#1f6feb","#0a8a4a","#d97706","#7c3aed","#0891b2","#db2777","#65a30d","#475569","#b45309"];
