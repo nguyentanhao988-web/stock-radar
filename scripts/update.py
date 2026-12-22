@@ -313,6 +313,29 @@ def r(x, nd=4):
     return None if x is None or (isinstance(x, float) and math.isnan(x)) else round(float(x), nd)
 
 
+def tight_metrics(h, l, c, v):
+    """Điểm co hẹp 0–100: biên độ 10 phiên hẹp, hẹp hơn 50 phiên, các khúc 10 phiên hẹp dần,
+    khối lượng 10 phiên gần nhất thấp hơn trước đó và giảm dần."""
+    n = len(c)
+    if n < 60:
+        return None
+    def rng(a, b):
+        hh, ll = np.nanmax(h[a:b]), np.nanmin(l[a:b])
+        return (hh - ll) / hh if hh > 0 else np.nan
+    cl = lambda x: max(0.0, min(1.0, x))
+    r10, r50 = rng(n - 10, n), rng(n - 50, n)
+    w = [rng(n - 30, n - 20), rng(n - 20, n - 10), r10]
+    vw = [np.nanmean(v[n - 30:n - 20]), np.nanmean(v[n - 20:n - 10]), np.nanmean(v[n - 10:n])]
+    vbase = np.nanmean(v[n - 60:n - 10])
+    if not (r10 == r10 and r50 and r50 == r50 and vbase and vbase > 0):
+        return None
+    vd = vw[2] / vbase
+    sc = 35 * cl((0.15 - r10) / 0.12) + 15 * cl((0.8 - r10 / r50) / 0.55) + 25 * cl((1.1 - vd) / 0.5)
+    sc += 15 if w[0] > w[1] > w[2] else 7 if w[2] < w[0] else 0
+    sc += 10 if vw[0] > vw[1] > vw[2] else 5 if vw[2] < vw[0] else 0
+    return {"ct": int(round(sc)), "r10": round(float(r10), 4), "vd": round(float(vd), 2)}
+
+
 def build_market(key, cfg, fetch=download_ohlcv):
     universe = cfg["loader"]()
     names = dict(universe)
@@ -351,6 +374,12 @@ def build_market(key, cfg, fetch=download_ohlcv):
         cols = [ohlcv[f][t] if t in ohlcv[f] else None for f in FIELDS]
         if all(x is not None for x in cols):
             df = pd.concat(cols, axis=1, keys=FIELDS).dropna()
+            try:
+                tm = tight_metrics(df.High.to_numpy(float), df.Low.to_numpy(float), df.Close.to_numpy(float), df.Volume.to_numpy(float))
+                if tm:
+                    row.update(tm)
+            except Exception as e:  # noqa: BLE001
+                print(f"{t}: lỗi điểm co hẹp {e}", file=sys.stderr)
             res = screen(df.Open, df.High, df.Low, df.Close, df.Volume, row["3m"], row["6m"])
             if res:
                 row["f"], row["x"] = res
@@ -468,7 +497,7 @@ def build_market(key, cfg, fetch=download_ohlcv):
             "avg": round(float(np.nanmean([x["d"] for x in stats.values() if x.get("d") is not None])), 4) if stats else None,
         },
         "quotes": [{"t": t, "n": x["n"], "p": x["p"], "d": x.get("d"), "1m": x.get("1m"), "3m": x.get("3m"),
-                    "rs": x.get("rs"), "sc": x.get("sc"), "s": x.get("s"), "v": x.get("v"),
+                    "rs": x.get("rs"), "sc": x.get("sc"), "s": x.get("s"), "v": x.get("v"), "ct": x.get("ct"), "r10": x.get("r10"), "vd": x.get("vd"),
                     "up": x["f"][0] if x.get("f") else None,
                     "g": x["rsd"]["sc"] if x.get("rsd") else None, "dc": x["rsd"]["dc"] if x.get("rsd") else None}
                    for t, x in stats.items()],

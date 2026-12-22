@@ -2,9 +2,9 @@ name: Cập nhật dữ liệu cổ phiếu
 
 on:
   schedule:
-    # Mỗi 30 phút trong giờ giao dịch (giờ UTC); script tự chọn thị trường đang mở
-    - cron: "*/30 0-8 * * 1-5"
-    - cron: "*/30 13-21 * * 1-5"
+    # Mỗi 15 phút trong giờ giao dịch (giờ UTC); script tự chọn thị trường đang mở
+    - cron: "*/15 0-8 * * 1-5"
+    - cron: "*/15 13-21 * * 1-5"
     # Cuối tuần: cập nhật Bitcoin 3 tiếng/lần
     - cron: "20 */3 * * 0,6"
     # 22:40 UTC = 7:40 sáng giờ Nhật: chốt giá đóng cửa cả 3 thị trường
@@ -28,8 +28,10 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements.txt
       - name: Cài thư viện
-        run: pip install yfinance pandas lxml requests
+        run: pip install -r requirements.txt
       - name: Tải giá và xếp hạng
         run: |
           if [ "${{ github.event.schedule }}" = "40 22 * * 1-5" ] || [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
