@@ -783,7 +783,7 @@ function cbTag(t){if(!F)loadF();if(!F)return "";const f=fGet(t);
   return f&&f.sc!=null?`<span class="cbt" style="--c:${scC(f.sc)}">Cơ bản ${f.sc}</span>`:`<span class="cbt" style="--c:#94a3b8">Cơ bản —</span>`}
 // Khối lượng so với trung bình 50 phiên
 function volTag(v){if(v==null)return `<span class="tag">KL —</span>`;
-  return v>=1?`<span class="tag kl-hi">KL ${v.toFixed(1)}× · trên TB</span>`:`<span class="tag kl-lo">KL ${v.toFixed(1)}× · dưới TB</span>`}
+  return v>=1?`<span class="tag kl-hi">KL ${v.toFixed(2)}× · trên TB</span>`:`<span class="tag kl-lo">KL ${v.toFixed(2)}× · dưới TB</span>`}
 function fundBox(t){
   if(!F){loadF();return `<p class="hint">Đang tải dữ liệu cơ bản…</p>`}
   const f=fGet(t);
