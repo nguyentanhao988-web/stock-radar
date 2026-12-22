@@ -442,6 +442,13 @@ def build_market(key, cfg, fetch=download_ohlcv):
             "rsi": [r(x, 1) for x in rr.tolist()],
             "vol": [None if pd.isna(x) else int(x) for x in vv.tolist()],
         }
+        try:   # nền giá + các nhịp co hẹp để vẽ lên biểu đồ
+            bdf = pd.concat([ohlcv[f][t] for f in ("High", "Low", "Close")], axis=1).dropna()
+            bi = vcp.base_info(*(bdf.iloc[:, k].to_numpy(dtype=float) for k in range(3)), bdf.index)
+            if bi:
+                detail[t]["base"] = bi
+        except Exception as e:  # noqa: BLE001
+            print(f"{t}: lỗi nền giá {e}", file=sys.stderr)
 
     return {
         "label": cfg["label"], "universe": cfg["universe"], "currency": cfg["currency"],

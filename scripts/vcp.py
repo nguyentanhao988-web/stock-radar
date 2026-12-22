@@ -113,3 +113,38 @@ def detect(h, l, c, v):
             "depths": [round(float(d), 4) for d in depths], "dry": None if dry is None else round(dry, 2),
             "boVol": None if bo_vol is None else round(bo_vol, 2), "boDays": bo_days,
             "baseLen": int(n - b0), "stop": round(float(last_trough), 4)}
+
+
+def base_info(h, l, c, dates, look_max=100, min_len=10):
+    """Nền giá gần nhất để vẽ lên biểu đồ (dùng cho mọi mã, không chỉ VCP).
+    Nền bắt đầu ở đỉnh cao nhất trong ~100 phiên (bỏ 5 phiên gần nhất).
+    Trả về ngày bắt đầu, đỉnh/đáy nền, các điểm zigzag (ngày, giá, P/T),
+    độ sâu từng nhịp và nền có đang co hẹp dần hay không."""
+    n = len(c)
+    if n < 40:
+        return None
+    look = min(look_max, n - 5)
+    seg = h[n - look: n - 5]
+    if not len(seg) or np.isnan(seg).all():
+        return None
+    b0 = n - look + int(np.nanargmax(seg))
+    if n - b0 < min_len:
+        return None
+    H, L = h[b0:], l[b0:]
+    if np.isnan(H).any() or np.isnan(L).any():
+        return None
+    piv, _ = zigzag(H, L)
+    depths = []
+    for a, b in zip(piv, piv[1:]):
+        if a[2] == "P" and b[2] == "T":
+            depths.append(round(float(1 - b[1] / a[1]), 4))
+    top, bot = float(H[0]), float(np.min(L))
+    fmt = lambda i: dates[b0 + i].strftime("%Y-%m-%d")  # noqa: E731
+    return {
+        "d0": fmt(0), "top": round(top, 4), "bot": round(bot, 4),
+        "depth": round(1 - bot / top, 4), "len": int(n - b0),
+        "piv": [[fmt(p[0]), round(float(p[1]), 4), p[2]] for p in piv],
+        "depths": depths,
+        "contract": bool(len(depths) >= 2 and all(d2 < d1 for d1, d2 in zip(depths, depths[1:]))),
+        "above": bool(c[-1] > top),
+    }
