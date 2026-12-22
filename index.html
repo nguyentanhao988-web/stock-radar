@@ -304,6 +304,8 @@ table.bt th{font-size:12px;color:var(--mute);font-weight:600}
 #cvLeg{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
 #cvBody .card{margin-bottom:12px}
 .cbt{display:inline-block;font-size:12px;font-weight:700;color:var(--c);border:1px solid var(--c);border-radius:6px;padding:0 6px;margin:3px 0 1px;line-height:18px}
+.sct{display:inline-block;font-size:12px;font-weight:600;color:#475569;background:rgba(100,116,139,.12);border-radius:6px;padding:0 6px;margin:3px 0 1px;line-height:18px}
+.wgrp{font-family:"Inter Tight";font-size:20px;margin:18px 0 8px;display:flex;align-items:baseline;gap:8px}.wgrp small{font-family:Inter;font-size:13px;color:#64748b;font-weight:500}
 .tag.kl-hi{color:#0a8a4a;border-color:#0a8a4a;font-weight:600}.tag.kl-lo{color:#64748b;border-style:dashed}
 #lwc{position:relative}
 #cvTip{position:absolute;left:8px;top:6px;z-index:3;pointer-events:none;font-size:12px;line-height:1.35;background:color-mix(in srgb,var(--panel) 88%,transparent);border:1px solid var(--line);border-radius:8px;padding:4px 8px;max-width:calc(100% - 80px)}
@@ -663,7 +665,7 @@ function renderWatch(){
   $("upd").textContent=`Giá cập nhật ${new Date(Q.generated||IDX.generated).toLocaleString("vi-VN",{dateStyle:"short",timeStyle:"short"})}`;
   const a=wLoad(),P=v=>v==null?"—":(v>0?"+":"")+(v*100).toFixed(1)+"%";
   $("wTitle").textContent=`Danh sách theo dõi · ${a.length} mã`;
-  $("wList").innerHTML=a.length?a.map((w,i)=>{const q=qGet(w.t,w.m),cur=IDX.markets[w.m]?.currency;
+  const card=(w,i)=>{const q=qGet(w.t,w.m),cur=IDX.markets[w.m]?.currency;
     if(!q)return `<div class="wcard"><b>${esc(short(w.t))}</b> <span class="hint">không còn trong danh sách quét</span> <button class="btn2" data-del="${i}">Xóa</button></div>`;
     const ch=q.p/w.price-1,S=q.s?stg(q.s):null;
     return `<div class="wcard" data-t="${esc(w.t)}" data-m="${esc(w.m)}" style="cursor:pointer"><div class="wtop"><div><b style="font-size:18px">${esc(short(w.t))}</b> <span class="badge" style="--c:#475569">${esc(IDX.markets[w.m]?.label||w.m)}</span>${S?`<span class="badge" style="--c:${S[3]}">${esc(S[1])}</span>`:""}<div class="hint" style="margin:2px 0 0">${esc(q.n)}</div>${cbTag(w.t)} ${volTag(q.v)}</div>
@@ -674,7 +676,11 @@ function renderWatch(){
         <div>Mạnh khi giảm<b style="color:${q.g!=null?scC(q.g):"inherit"}">${q.g??"—"}</b></div><div>Khi TT giảm 1%<b class="${q.dc!=null&&q.dc<1?"up":"down"}">${q.dc==null?"—":(q.dc<0?"tăng ":"giảm ")+Math.abs(q.dc).toFixed(2)+"%"}</b></div>
         <div>Cơ bản DN<b style="color:${fGet(w.t)?.sc!=null?scC(fGet(w.t).sc):"inherit"}">${fGet(w.t)?.sc??(F?"—":"…")}</b></div>
         <div>Xu hướng<b class="${q.up?"up":"down"}">${q.up==null?"—":q.up?"Trên MA50 & MA200":"Dưới MA50/MA200"}</b></div></div>
-      <div class="wact"><button class="btn2" data-edit="${i}">Sửa giá theo dõi</button><button class="btn2" data-view="${i}">Xem biểu đồ nến</button><button class="btn2" data-del="${i}">Xóa</button></div></div>`}).join(""):`<p class="empty">Chưa có mã nào. Gõ mã hoặc tên ở ô trên để thêm, hoặc bấm "☆ Theo dõi" ở phần chi tiết của một mã trong các tab khác.</p>`;
+      <div class="wact"><button class="btn2" data-edit="${i}">Sửa giá theo dõi</button><button class="btn2" data-view="${i}">Xem biểu đồ nến</button><button class="btn2" data-del="${i}">Xóa</button></div></div>`};
+  const GR=[["us","Mỹ"],["jp","Nhật"],["vn","Việt Nam"],["gb","Vàng & BTC"]];
+  $("wList").innerHTML=a.length?GR.map(([k,lab])=>{const g=a.map((w,i)=>[w,i]).filter(([w])=>w.m===k);
+    if(!g.length&&k==="gb")return "";
+    return `<h3 class="wgrp">${lab}<small>${g.length} mã</small></h3>`+(g.length?g.map(([w,i])=>card(w,i)).join(""):`<p class="hint" style="margin:0 0 6px">Chưa theo dõi mã nào ở thị trường này.</p>`)}).join(""):`<p class="empty">Chưa có mã nào. Gõ mã hoặc tên ở ô trên để thêm, hoặc bấm "☆ Theo dõi" ở phần chi tiết của một mã trong các tab khác.</p>`;
 }
 function wSuggest(){
   const v=$("wQ").value.trim().toLowerCase();wSel=null;
@@ -782,9 +788,12 @@ let F=null,fLoading=false;
 function loadF(){if(F||fLoading)return;if(window.__DATA__&&window.__DATA__.fund){F=window.__DATA__.fund;return}fLoading=true;
   fetch("data/fund.json?"+Date.now()).then(r=>r.ok?r.json():{f:{}}).then(d=>{F=d;fLoading=false;render();if(cvCur)infoCv(cvCur.t,cvCur.m,Q&&qGet(cvCur.t,cvCur.m),D.markets[cvCur.m]&&D.markets[cvCur.m].stocks[cvCur.t]||null,IDX.markets[cvCur.m]?.currency)}).catch(()=>{F={f:{}};fLoading=false})}
 const fGet=t=>F&&F.f?F.f[t]:null;
-// Điểm cơ bản dưới tên mã
-function cbTag(t){if(!F)loadF();if(!F)return "";const f=fGet(t);
-  return f&&f.sc!=null?`<span class="cbt" style="--c:${scC(f.sc)}">Cơ bản ${f.sc}</span>`:`<span class="cbt" style="--c:#94a3b8">Cơ bản —</span>`}
+// Ngành (theo phân loại của Yahoo Finance)
+const SECVI={"Technology":"Công nghệ","Healthcare":"Y tế","Financial Services":"Tài chính","Consumer Cyclical":"Tiêu dùng không thiết yếu","Consumer Defensive":"Tiêu dùng thiết yếu","Industrials":"Công nghiệp","Energy":"Năng lượng","Utilities":"Tiện ích (điện, nước)","Real Estate":"Bất động sản","Basic Materials":"Nguyên vật liệu","Communication Services":"Truyền thông"};
+const secName=t=>{const s_=fGet(t)?.sec;return s_?(SECVI[s_]||s_):null};
+// Điểm cơ bản + ngành dưới tên mã
+function cbTag(t){if(!F)loadF();if(!F)return "";const f=fGet(t),sn=secName(t);
+  return (f&&f.sc!=null?`<span class="cbt" style="--c:${scC(f.sc)}">Cơ bản ${f.sc}</span>`:`<span class="cbt" style="--c:#94a3b8">Cơ bản —</span>`)+(sn?` <span class="sct">${esc(sn)}</span>`:"")}
 // Khối lượng so với trung bình 50 phiên
 function volTag(v){if(v==null)return `<span class="tag">KL —</span>`;
   return v>=1?`<span class="tag kl-hi">KL ${v.toFixed(2)}× · trên TB</span>`:`<span class="tag kl-lo">KL ${v.toFixed(2)}× · dưới TB</span>`}
@@ -971,7 +980,7 @@ $("tf").addEventListener("click",e=>{const b=e.target.closest("button");if(!b||!
 function drawCv(){
   const {t,m}=cvCur,cur=IDX.markets[m]?.currency;loadF();if(!Q)loadQ();
   const q=Q&&qGet(t,m),mm=D.markets[m],st=mm&&mm.stocks[t]||null,P=v=>v==null?"—":(v>0?"+":"")+(v*100).toFixed(2)+"%";
-  $("cvName").innerHTML=`<b>${esc(short(t))}</b><small>${esc((q&&q.n)||(st&&st.n)||t)} · ${esc(IDX.markets[m]?.label||m)}</small>`;
+  $("cvName").innerHTML=`<b>${esc(short(t))}</b><small>${esc((q&&q.n)||(st&&st.n)||t)} · ${esc(IDX.markets[m]?.label||m)}${secName(t)?" · "+esc(secName(t)):""}</small>`;
   const p=(q&&q.p)??(st&&st.p),d=(q&&q.d)??(st&&st.d);
   $("cvPx").innerHTML=`<b>${esc(price(p,cur))}</b><small class="${cls(d)}">${P(d)} 1 ngày</small>`;
   $("tf").innerHTML=TFS.map(([k,l])=>`<button data-k="${k}" aria-pressed="${cvCur.tf===k}">${l}</button>`).join("");
