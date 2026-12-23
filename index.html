@@ -252,10 +252,9 @@ table.bt th{font-size:12px;color:var(--mute);font-weight:600}
     <p class="hint" id="wMsg">Để trống giá theo dõi thì dùng giá hiện tại. Danh sách lưu trên điện thoại này.</p>
   </section>
   <section class="card" id="wChartCard" hidden>
-    <div class="head"><div><h2>Biểu đồ các mã theo dõi</h2><span class="sub">% thay đổi từ đầu kỳ, so với thị trường chung (nét đứt)</span></div></div>
+    <div class="head"><div><h2>Biểu đồ các mã theo dõi</h2><span class="sub">Mỗi thị trường một biểu đồ · % thay đổi từ đầu kỳ, so với thị trường chung (nét đứt)</span></div></div>
     <div class="seg" id="wPer" role="group" aria-label="Khoảng thời gian"></div>
-    <div class="chartbox" style="margin-top:10px"><canvas id="wChart" aria-label="Biểu đồ % thay đổi các mã theo dõi"></canvas></div>
-    <div class="chips" id="wChips"></div>
+    <div id="wCharts"></div>
   </section>
   <h2 style="font-size:22px;margin:8px 0" id="wTitle">Danh sách theo dõi</h2>
   <div id="wList"></div>
@@ -665,43 +664,48 @@ function renderCbct(){
   $("scrNote").textContent="Chỉ gồm mã đạt đủ 8 tiêu chí SEPA Trend Template của Mark Minervini (giá trên MA150 & MA200, MA150 trên MA200, MA200 đi lên ≥ 1 tháng, MA50 trên MA150 & MA200, giá trên MA50, cao hơn đáy 52 tuần ≥ 30%, cách đỉnh 52 tuần ≤ 25%, RS ≥ 70). Trong số đó xếp theo tổng điểm = Cơ bản doanh nghiệp (0–100, phần tăng trưởng doanh thu/lợi nhuận của SEPA) + Co hẹp (0–100, giống nền VCP). Điểm co hẹp: biên độ giá 10 phiên gần nhất càng hẹp càng cao (≤ 3% đạt tối đa, 35 điểm), hẹp hơn nhiều so với 50 phiên (15), ba khúc 10 phiên hẹp dần (15), khối lượng 10 phiên gần nhất thấp hơn trung bình trước đó (25) và giảm dần qua từng khúc (10).";
 }
 // Biểu đồ đường gom tất cả mã theo dõi + thị trường chung
-let wChartObj=null,wTok=0;
+let wCharts={},wTok=0;
 const WPER=[["1m","1 tháng",1],["3m","3 tháng",3],["6m","6 tháng",6]];
 function drawWatchChart(a){
   const card=$("wChartCard");if(!a.length){card.hidden=true;return}card.hidden=false;
   if(!WPER.some(p=>p[0]===state.wp))state.wp="3m";
   $("wPer").innerHTML=WPER.map(([k,l])=>`<button type="button" data-k="${k}" aria-pressed="${state.wp===k}">${l}</button>`).join("");
   const months=WPER.find(p=>p[0]===state.wp)[2],tok=++wTok;
-  const mks=[...new Set(a.map(w=>w.m))].filter(k=>k!=="gb"&&IDX.markets[k]);
-  Promise.all([Promise.all(a.map(w=>loadChart(w.t))),Promise.all(mks.map(k=>load(k).catch(()=>null)))]).then(([cs,ms])=>{
-    if(tok!==wTok)return;
-    // ngày bắt đầu kỳ = ngày mới nhất trừ số tháng
-    let last="";cs.forEach(c=>{if(c&&c.d&&c.d.length&&c.d[c.d.length-1]>last)last=c.d[c.d.length-1]});
-    if(!last){$("wChips").innerHTML=`<span class="hint">Chưa tải được dữ liệu biểu đồ.</span>`;return}
-    const st=new Date(last+"T00:00:00");st.setMonth(st.getMonth()-months);const start=st.toISOString().slice(0,10);
-    const ser=[];
-    a.forEach((w,i)=>{const c=cs[i];if(!c||!c.d)return;const mp={};let base=null;
-      c.d.forEach((d,j)=>{if(d<start||c.c[j]==null)return;if(base==null)base=c.c[j];mp[d]=+((c.c[j]/base-1)*100).toFixed(2)});
-      ser.push({label:short(w.t),t:w.t,m:w.m,n:(Q&&qGet(w.t,w.m)?.n)||"",mp,bench:false})});
-    const BC={us:"#6b7280",jp:"#111827",vn:"#a16207"};
-    mks.forEach((k,j)=>{const m=ms[j];if(!m||!m.dates)return;const bt=m.benchmark&&m.series[m.benchmark.t],s_=bt||m.mser;if(!s_)return;
-      const mp={};let base=null;m.dates.forEach((d,i)=>{if(d<start||s_[i]==null)return;if(base==null)base=s_[i];mp[d]=+((s_[i]/base-1)*100).toFixed(2)});
-      ser.push({label:bt?m.benchmark.n:`TB thị trường ${IDX.markets[k].label}`,mp,bench:true,color:BC[k]||"#8a949e"})});
-    const labels=[...new Set(ser.flatMap(x=>Object.keys(x.mp)))].sort();
-    const ds=ser.map((x,i)=>({label:x.label,data:labels.map(d=>x.mp[d]??null),borderColor:x.bench?x.color:COLORS[i%10],backgroundColor:x.bench?x.color:COLORS[i%10],borderWidth:x.bench?2.5:2,borderDash:x.bench?[6,4]:undefined,pointRadius:0,tension:.15,spanGaps:true}));
-    $("wChips").innerHTML=ser.map((x,i)=>x.bench?`<span class="chip"><i style="background:${x.color}"></i>${esc(x.label)}</span>`:`<button type="button" class="chip chipgo" data-t="${esc(x.t)}" data-m="${esc(x.m)}"><i style="background:${COLORS[i%10]}"></i><b>${esc(x.label)}</b>&nbsp;${esc(x.n)} ›</button>`).join("")+`<span class="hint" style="width:100%;margin:2px 0 0">Chạm tên công ty để mở biểu đồ nến. Nét đứt là thị trường chung.</span>`;
-    if(typeof Chart==="undefined")return;
-    const dark=matchMedia("(prefers-color-scheme: dark)").matches&&document.documentElement.dataset.theme!=="light"||document.documentElement.dataset.theme==="dark";
-    const grid=dark?"#2d3338":"#e3e7eb",tick=dark?"#9aa4ad":"#5a6470";
-    const cfg={type:"line",data:{labels,datasets:ds},options:{responsive:true,maintainAspectRatio:false,animation:false,interaction:{mode:"index",intersect:false},
-      plugins:{legend:{display:false},tooltip:{itemSort:(x,y)=>y.parsed.y-x.parsed.y,callbacks:{label:c=>` ${c.dataset.label}: ${c.parsed.y>0?"+":""}${c.parsed.y.toFixed(1)}%`}}},
-      scales:{x:{ticks:{color:tick,maxTicksLimit:5,maxRotation:0,callback:function(v){return this.getLabelForValue(v).slice(5).split("-").reverse().join("/")}},grid:{display:false}},
-        y:{ticks:{color:tick,callback:v=>(v>0?"+":"")+v+"%"},grid:{color:ctx=>ctx.tick.value===0?tick:grid}}}}};
-    if(wChartObj){wChartObj.data=cfg.data;wChartObj.options=cfg.options;wChartObj.update()}else wChartObj=new Chart($("wChart"),cfg);
+  const GR=[["us","Mỹ"],["jp","Nhật"],["vn","Việt Nam"],["gb","Vàng & BTC"]].filter(([k])=>a.some(w=>w.m===k));
+  // khung riêng cho từng thị trường
+  Object.values(wCharts).forEach(c=>c.destroy());wCharts={};
+  $("wCharts").innerHTML=GR.map(([k,l])=>`<div class="wmk"><h3 class="wgrp" style="margin-top:14px">${l}<small>${a.filter(w=>w.m===k).length} mã</small></h3>
+    <div class="chartbox"><canvas id="wc_${k}" aria-label="Biểu đồ % thay đổi các mã theo dõi ${l}"></canvas></div><div class="chips" id="wch_${k}"><span class="hint">Đang tải…</span></div></div>`).join("");
+  const dark=matchMedia("(prefers-color-scheme: dark)").matches&&document.documentElement.dataset.theme!=="light"||document.documentElement.dataset.theme==="dark";
+  const grid=dark?"#2d3338":"#e3e7eb",tick=dark?"#9aa4ad":"#5a6470",BC={us:"#6b7280",jp:"#111827",vn:"#a16207"};
+  GR.forEach(([k])=>{
+    const ws=a.filter(w=>w.m===k);
+    Promise.all([Promise.all(ws.map(w=>loadChart(w.t))),k!=="gb"&&IDX.markets[k]?load(k).catch(()=>null):Promise.resolve(null)]).then(([cs,m])=>{
+      if(tok!==wTok)return;
+      let last="";cs.forEach(c=>{if(c&&c.d&&c.d.length&&c.d[c.d.length-1]>last)last=c.d[c.d.length-1]});
+      if(!last){$("wch_"+k).innerHTML=`<span class="hint">Chưa tải được dữ liệu biểu đồ.</span>`;return}
+      const st=new Date(last+"T00:00:00");st.setMonth(st.getMonth()-months);const start=st.toISOString().slice(0,10);
+      const ser=[];
+      ws.forEach((w,i)=>{const c=cs[i];if(!c||!c.d)return;const mp={};let base=null;
+        c.d.forEach((d,j)=>{if(d<start||c.c[j]==null)return;if(base==null)base=c.c[j];mp[d]=+((c.c[j]/base-1)*100).toFixed(2)});
+        ser.push({label:short(w.t),t:w.t,m:w.m,n:(Q&&qGet(w.t,w.m)?.n)||"",mp,bench:false})});
+      if(m&&m.dates){const bt=m.benchmark&&m.series[m.benchmark.t],s_=bt||m.mser;
+        if(s_){const mp={};let base=null;m.dates.forEach((d,i)=>{if(d<start||s_[i]==null)return;if(base==null)base=s_[i];mp[d]=+((s_[i]/base-1)*100).toFixed(2)});
+          ser.push({label:bt?m.benchmark.n:`TB thị trường ${IDX.markets[k].label}`,mp,bench:true,color:BC[k]||"#8a949e"})}}
+      const labels=[...new Set(ser.flatMap(x=>Object.keys(x.mp)))].sort();
+      const ds=ser.map((x,i)=>({label:x.label,data:labels.map(d=>x.mp[d]??null),borderColor:x.bench?x.color:COLORS[i%10],backgroundColor:x.bench?x.color:COLORS[i%10],borderWidth:x.bench?2.5:2,borderDash:x.bench?[6,4]:undefined,pointRadius:0,tension:.15,spanGaps:true}));
+      $("wch_"+k).innerHTML=ser.map((x,i)=>x.bench?`<span class="chip"><i style="background:${x.color}"></i>${esc(x.label)} (thị trường chung)</span>`:`<button type="button" class="chip chipgo" data-t="${esc(x.t)}" data-m="${esc(x.m)}"><i style="background:${COLORS[i%10]}"></i><b>${esc(x.label)}</b>&nbsp;${esc(x.n)} ›</button>`).join("");
+      if(typeof Chart==="undefined")return;
+      wCharts[k]=new Chart($("wc_"+k),{type:"line",data:{labels,datasets:ds},options:{responsive:true,maintainAspectRatio:false,animation:false,interaction:{mode:"index",intersect:false},
+        plugins:{legend:{display:false},tooltip:{itemSort:(x,y)=>y.parsed.y-x.parsed.y,callbacks:{label:c=>` ${c.dataset.label}: ${c.parsed.y>0?"+":""}${c.parsed.y.toFixed(1)}%`}}},
+        scales:{x:{ticks:{color:tick,maxTicksLimit:5,maxRotation:0,callback:function(v){return this.getLabelForValue(v).slice(5).split("-").reverse().join("/")}},grid:{display:false}},
+          y:{ticks:{color:tick,callback:v=>(v>0?"+":"")+v+"%"},grid:{color:ctx=>ctx.tick.value===0?tick:grid}}}}});
+    });
   });
+  $("wCharts").insertAdjacentHTML("beforeend",`<p class="hint" style="margin:8px 0 0">Chạm tên công ty để mở biểu đồ nến. Nét đứt là thị trường chung của từng thị trường.</p>`);
 }
 $("wPer").addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;state.wp=b.dataset.k;save();drawWatchChart(wLoad())});
-$("wChips").addEventListener("click",e=>{const b=e.target.closest(".chipgo");if(b)openChart(b.dataset.t,b.dataset.m)});
+$("wCharts").addEventListener("click",e=>{const b=e.target.closest(".chipgo");if(b)openChart(b.dataset.t,b.dataset.m)});
 function renderWatch(){
   loadF();
   if(!Q)loadQ();
